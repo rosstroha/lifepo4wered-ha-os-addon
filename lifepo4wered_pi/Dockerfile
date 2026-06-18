@@ -1,6 +1,8 @@
 ARG BUILD_VERSION=dev
 FROM ghcr.io/home-assistant/base:latest
 
+ARG BUILD_VERSION
+
 LABEL \
   io.hass.version="${BUILD_VERSION}" \
   io.hass.type="app" \
@@ -12,6 +14,7 @@ RUN apk add --no-cache \
   && apk add --no-cache --virtual .build-deps \
     build-base \
     git \
+    linux-headers \
   && git clone --depth 1 \
     https://github.com/xorbit/LiFePO4wered-Pi.git \
     /tmp/lifepo4wered-src \

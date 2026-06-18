@@ -1,10 +1,21 @@
 #!/usr/bin/with-contenv bashio
 set -euo pipefail
 
-mqtt_host="$(bashio::config 'mqtt_host')"
-mqtt_port="$(bashio::config 'mqtt_port')"
-mqtt_username="$(bashio::config 'mqtt_username')"
-mqtt_password="$(bashio::config 'mqtt_password')"
+optional_config_value() {
+  local key="$1"
+  local value
+  value="$(bashio::config "${key}")"
+  if [ "${value}" = "null" ]; then
+    echo ""
+    return
+  fi
+  echo "${value}"
+}
+
+mqtt_host="$(optional_config_value 'mqtt_host')"
+mqtt_port="$(optional_config_value 'mqtt_port')"
+mqtt_username="$(optional_config_value 'mqtt_username')"
+mqtt_password="$(optional_config_value 'mqtt_password')"
 mqtt_tls="$(bashio::config 'mqtt_tls')"
 
 if bashio::var.is_empty "${mqtt_host}"; then
@@ -37,6 +48,9 @@ mqtt_topic_prefix="$(bashio::config 'mqtt_topic_prefix')"
 device_name="$(bashio::config 'device_name')"
 device_identifier="$(bashio::config 'device_identifier')"
 include_variables="$(bashio::config 'include_variables')"
+if [ "${include_variables}" = "null" ]; then
+  include_variables=""
+fi
 log_level="$(bashio::config 'log_level')"
 log_level="${log_level^^}"
 

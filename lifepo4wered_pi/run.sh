@@ -1,6 +1,29 @@
 #!/usr/bin/with-contenv bashio
 set -euo pipefail
 
+daemon_pid=""
+bridge_pid=""
+
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+
+  if [ -n "${bridge_pid}" ] && kill -0 "${bridge_pid}" 2>/dev/null; then
+    kill "${bridge_pid}" 2>/dev/null || true
+    wait "${bridge_pid}" 2>/dev/null || true
+  fi
+
+  if [ -n "${daemon_pid}" ] && kill -0 "${daemon_pid}" 2>/dev/null; then
+    # Avoid signaling PI shutdown on add-on restarts by forcing stop.
+    kill -KILL "${daemon_pid}" 2>/dev/null || true
+    wait "${daemon_pid}" 2>/dev/null || true
+  fi
+
+  exit "${status}"
+}
+
+trap cleanup EXIT INT TERM
+
 optional_config_value() {
   local key="$1"
   local value
@@ -72,5 +95,17 @@ if [ "${mqtt_tls}" = "true" ]; then
   args+=(--mqtt-tls)
 fi
 
+bashio::log.info "Starting LiFePO4wered daemon"
+/usr/local/sbin/lifepo4wered-daemon -f &
+daemon_pid=$!
+
 bashio::log.info "Starting LiFePO4wered bridge"
-exec python3 /usr/local/bin/lifepo4wered_bridge.py "${args[@]}"
+python3 /usr/local/bin/lifepo4wered_bridge.py "${args[@]}" &
+bridge_pid=$!
+
+set +e
+wait "${bridge_pid}"
+bridge_status=$?
+set -e
+
+exit "${bridge_status}"

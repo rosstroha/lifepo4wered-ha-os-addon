@@ -1,12 +1,18 @@
 # LiFePO4wered-Pi Bridge
 
-This app compiles and runs `lifepo4wered-cli` inside Home Assistant OS, polls LiFePO4wered/Pi telemetry over I2C, and publishes MQTT discovery/state topics for Home Assistant sensors.
+This app compiles and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside Home Assistant OS, polls LiFePO4wered/Pi telemetry over I2C, and publishes MQTT discovery/state topics for Home Assistant sensors.
 
 ## Requirements
 
 - Home Assistant OS running on Raspberry Pi with the LiFePO4wered/Pi board attached.
-- I2C enabled on the host.
+- I2C enabled on the host (`/dev/i2c-1` must exist on HA OS).
 - An MQTT broker reachable by Home Assistant.
+
+## Host I2C Setup (Required)
+
+Before starting this app, enable I2C on HA OS using the Home Assistant OS common tasks documentation, then reboot:
+https://www.home-assistant.io/common-tasks/os/
+If `/dev/i2c-1` is missing on host, the app cannot read LiFePO4wered values.
 
 ## Installation
 
@@ -37,4 +43,12 @@ Sensors appear through MQTT discovery under the configured device name.
 ## Notes
 
 - The app maps `/dev/i2c-1` into the container.
+- The app starts `lifepo4wered-daemon` to keep Pi-running state synchronized with the LiFePO4wered board.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
+
+## Troubleshooting
+
+- Error: `Could not open file /dev/i2c-1`:
+  - I2C is not enabled on HA OS host, or host has not been rebooted after enabling it.
+- Error: `I2C_REG_VER = -2`:
+  - I2C bus is present but communication with the board failed (wiring, seating, power, or I2C conflict).

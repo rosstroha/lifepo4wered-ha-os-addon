@@ -21,13 +21,20 @@ Home Assistant app repository for using
 ## Requirements
 
 - Home Assistant OS on Raspberry Pi.
-- LiFePO4wered/Pi hardware connected and I2C enabled on host.
+- LiFePO4wered/Pi hardware connected.
+- I2C enabled on the HA OS host so `/dev/i2c-1` exists. Use Home Assistant OS common tasks for enabling I2C: https://www.home-assistant.io/common-tasks/os/
 - MQTT broker (either the HA MQTT app or an external broker).
+
+## I2C Requirement (Important)
+
+If I2C is not enabled on the host, this add-on cannot communicate with the board and logs will show polling/communication errors.
+After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-on container.
 
 ## Notes
 
-- This app currently uses the CLI polling path (`lifepo4wered-cli get`) for telemetry.
-- It does not run `lifepo4wered-daemon` and does not perform register writes.
+- This app uses the CLI polling path (`lifepo4wered-cli get`) for telemetry publishing.
+- This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
+- This app does not expose register-write settings in add-on options.
 
 ## App Documentation
 

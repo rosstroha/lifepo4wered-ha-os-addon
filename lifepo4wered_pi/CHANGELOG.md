@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Fallback to Supervisor local-build mode (remove prebuilt image reference) for reliable installs while GHCR access is restricted.
+- Preserve daemon + UPS status helper entities from `0.2.0`.
+
 ## 0.2.0
 
 - Run `lifepo4wered-daemon` alongside the MQTT bridge so Pi-running state is maintained.

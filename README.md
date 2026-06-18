@@ -43,9 +43,9 @@ To have updates show in the add-on settings page:
 
 1. Bump `lifepo4wered_pi/config.yaml` `version`.
 2. Keep `CHANGELOG.md` in sync with that version.
-3. Push to `main`; the GitHub Actions workflow builds and pushes `ghcr.io/rosstroha/lifepo4wered-ha-os-addon:<version>`.
+3. Push to `main`.
 4. Refresh add-on repositories in Home Assistant.
-5. Ensure the GHCR package visibility is `public`.
+5. Home Assistant will offer the new version and build it locally on update.
 
 Home Assistant compares installed version vs repository version and then shows update availability.
 

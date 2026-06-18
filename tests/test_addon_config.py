@@ -121,12 +121,9 @@ class UpdateMetadataTests(unittest.TestCase):
         self.assertEqual(strip_yaml_string(repository_map["url"]), expected_repo_url)
         self.assertEqual(strip_yaml_string(addon_map["url"]), expected_repo_url)
 
-    def test_addon_config_declares_prebuilt_image(self) -> None:
+    def test_addon_config_uses_local_build_mode(self) -> None:
         addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(
-            strip_yaml_string(addon_map["image"]),
-            "ghcr.io/rosstroha/lifepo4wered-ha-os-addon",
-        )
+        self.assertNotIn("image", addon_map)
 
 
 if __name__ == "__main__":

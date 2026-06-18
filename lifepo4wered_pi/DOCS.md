@@ -62,6 +62,5 @@ The app also publishes UPS-friendly derived entities:
 
 ## Updating
 
-This app uses image `ghcr.io/rosstroha/lifepo4wered-ha-os-addon` and the add-on `version` from `config.yaml`.
-When a newer `version` is published in this repository, Home Assistant will show an update in the add-on settings page after repository refresh.
-If image pulls fail, ensure GHCR package visibility is set to `public`.
+This app currently uses Supervisor local-build mode (no `image:` reference in `config.yaml`).
+When a newer `version` is published in this repository, Home Assistant will show an update in the add-on settings page after repository refresh and build the new image locally.

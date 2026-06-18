@@ -25,6 +25,13 @@ If `/dev/i2c-1` is missing on host, the app cannot read LiFePO4wered values.
 
 Sensors appear through MQTT discovery under the configured device name.
 
+The app also publishes UPS-friendly derived entities:
+
+- `ups_status`: textual status (`running_on_external_power`, `running_on_battery`, `battery_low`, etc.).
+- `ups_external_power_present`: binary sensor for VIN/external power presence.
+- `ups_pi_running`: binary sensor from LiFePO4wered `pi_running`.
+- `ups_battery_low`: binary sensor derived from `vbat <= vbat_shdn`.
+
 ## Options
 
 - `poll_interval_seconds`: Poll interval in seconds.
@@ -52,3 +59,9 @@ Sensors appear through MQTT discovery under the configured device name.
   - I2C is not enabled on HA OS host, or host has not been rebooted after enabling it.
 - Error: `I2C_REG_VER = -2`:
   - I2C bus is present but communication with the board failed (wiring, seating, power, or I2C conflict).
+
+## Updating
+
+This app uses image `ghcr.io/rosstroha/lifepo4wered-ha-os-addon` and the add-on `version` from `config.yaml`.
+When a newer `version` is published in this repository, Home Assistant will show an update in the add-on settings page after repository refresh.
+If image pulls fail, ensure GHCR package visibility is set to `public`.

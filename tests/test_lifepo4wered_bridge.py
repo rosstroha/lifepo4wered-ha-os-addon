@@ -65,5 +65,47 @@ class DiscoveryPayloadTests(unittest.TestCase):
         self.assertEqual(payload["entity_category"], "diagnostic")
 
 
+class DerivedStateTests(unittest.TestCase):
+    def test_compute_derived_values_for_running_on_battery(self) -> None:
+        derived = lifepo4wered_bridge.compute_derived_values({"pi_running": 1, "vin": 0, "vbat": 3250, "vbat_shdn": 3000})
+
+        self.assertEqual(derived["ups_pi_running"], 1)
+        self.assertEqual(derived["ups_external_power_present"], 0)
+        self.assertEqual(derived["ups_battery_low"], 0)
+        self.assertEqual(derived["ups_status"], "running_on_battery")
+
+    def test_compute_derived_values_for_battery_low_condition(self) -> None:
+        derived = lifepo4wered_bridge.compute_derived_values({"pi_running": 1, "vin": 0, "vbat": 2950, "vbat_shdn": 3000})
+
+        self.assertEqual(derived["ups_battery_low"], 1)
+        self.assertEqual(derived["ups_status"], "battery_low")
+
+
+class DerivedDiscoveryTests(unittest.TestCase):
+    def test_build_derived_discovery_payload_binary_sensor(self) -> None:
+        payload = lifepo4wered_bridge.build_derived_discovery_payload(
+            key="ups_external_power_present",
+            state_topic="lifepo4wered/lifepo4wered_pi/state",
+            availability_topic="lifepo4wered/lifepo4wered_pi/availability",
+            unique_prefix="lifepo4wered_pi",
+            device_name="LiFePO4wered Pi",
+            device_identifier="lifepo4wered_pi",
+        )
+
+        self.assertEqual(payload["name"], "External Power Present")
+        self.assertEqual(payload["payload_on"], "1")
+        self.assertEqual(payload["payload_off"], "0")
+        self.assertEqual(payload["device_class"], "power")
+
+    def test_iter_discovery_entities_includes_status_entities(self) -> None:
+        entities = lifepo4wered_bridge.iter_discovery_entities(("vbat", "pi_running"))
+        entity_keys = {(item["component"], item["key"]) for item in entities}
+
+        self.assertIn(("sensor", "vbat"), entity_keys)
+        self.assertIn(("binary_sensor", "ups_external_power_present"), entity_keys)
+        self.assertIn(("binary_sensor", "ups_pi_running"), entity_keys)
+        self.assertIn(("sensor", "ups_status"), entity_keys)
+
+
 if __name__ == "__main__":
     unittest.main()

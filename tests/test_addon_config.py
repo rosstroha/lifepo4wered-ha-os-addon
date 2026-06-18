@@ -6,6 +6,7 @@ PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONFIG_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "config.yaml"
 DOCS_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "DOCS.md"
 TRANSLATIONS_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "translations" / "en.yaml"
+REPOSITORY_PATH = PROJECT_ROOT / "repository.yaml"
 
 
 def parse_top_level_mapping(content: str, section: str) -> dict[str, str]:
@@ -31,6 +32,16 @@ def parse_top_level_mapping(content: str, section: str) -> dict[str, str]:
         key, _, raw_value = line.strip().partition(":")
         values[key] = raw_value.strip()
 
+    return values
+
+
+def parse_root_mapping(content: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in content.splitlines():
+        if not line.strip() or line.startswith(" "):
+            continue
+        key, _, raw_value = line.partition(":")
+        values[key.strip()] = raw_value.strip()
     return values
 
 
@@ -97,6 +108,24 @@ class OptionalKeyCoverageTests(unittest.TestCase):
         self.assertEqual(
             docs_optional,
             {"mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password", "include_variables"},
+        )
+
+
+class UpdateMetadataTests(unittest.TestCase):
+    def test_repository_and_addon_urls_use_published_repo(self) -> None:
+        expected_repo_url = "https://github.com/rosstroha/lifepo4wered-ha-os-addon"
+
+        repository_map = parse_root_mapping(REPOSITORY_PATH.read_text(encoding="utf-8"))
+        addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
+
+        self.assertEqual(strip_yaml_string(repository_map["url"]), expected_repo_url)
+        self.assertEqual(strip_yaml_string(addon_map["url"]), expected_repo_url)
+
+    def test_addon_config_declares_prebuilt_image(self) -> None:
+        addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(
+            strip_yaml_string(addon_map["image"]),
+            "ghcr.io/rosstroha/lifepo4wered-ha-os-addon",
         )
 
 

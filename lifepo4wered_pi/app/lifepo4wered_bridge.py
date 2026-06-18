@@ -43,6 +43,41 @@ DIAGNOSTIC_VARIABLES = {
     "led_state",
 }
 
+DERIVED_ENTITY_DEFINITIONS: dict[str, dict[str, Any]] = {
+    "ups_external_power_present": {
+        "component": "binary_sensor",
+        "name": "External Power Present",
+        "value_template": "{{ value_json.ups_external_power_present }}",
+        "payload_on": "1",
+        "payload_off": "0",
+        "device_class": "power",
+        "entity_category": "diagnostic",
+    },
+    "ups_pi_running": {
+        "component": "binary_sensor",
+        "name": "Pi Running",
+        "value_template": "{{ value_json.ups_pi_running }}",
+        "payload_on": "1",
+        "payload_off": "0",
+        "icon": "mdi:raspberry-pi",
+        "entity_category": "diagnostic",
+    },
+    "ups_battery_low": {
+        "component": "binary_sensor",
+        "name": "Battery Low",
+        "value_template": "{{ value_json.ups_battery_low }}",
+        "payload_on": "1",
+        "payload_off": "0",
+        "device_class": "battery",
+    },
+    "ups_status": {
+        "component": "sensor",
+        "name": "UPS Status",
+        "value_template": "{{ value_json.ups_status }}",
+        "icon": "mdi:battery-heart-variant",
+    },
+}
+
 SHUTDOWN = False
 
 
@@ -113,10 +148,55 @@ def build_discovery_payload(
     return payload
 
 
-def build_discovery_topic(discovery_prefix: str, unique_prefix: str, variable_name: str) -> str:
+def build_derived_discovery_payload(
+    key: str,
+    state_topic: str,
+    availability_topic: str,
+    unique_prefix: str,
+    device_name: str,
+    device_identifier: str,
+) -> dict[str, Any]:
+    """Create Home Assistant MQTT discovery payload for one derived UPS entity."""
+    if key not in DERIVED_ENTITY_DEFINITIONS:
+        raise KeyError(f"Unknown derived entity key: {key}")
+
+    definition = DERIVED_ENTITY_DEFINITIONS[key]
+    safe_unique_prefix = sanitize_segment(unique_prefix)
+
+    payload: dict[str, Any] = {
+        "name": definition["name"],
+        "unique_id": f"{safe_unique_prefix}_{key}",
+        "state_topic": state_topic,
+        "availability_topic": availability_topic,
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "value_template": definition["value_template"],
+        "device": {
+            "name": device_name,
+            "identifiers": [sanitize_segment(device_identifier)],
+            "manufacturer": "xorbit",
+            "model": "LiFePO4wered/Pi",
+        },
+    }
+
+    for property_name in (
+        "payload_on",
+        "payload_off",
+        "device_class",
+        "state_class",
+        "icon",
+        "entity_category",
+    ):
+        if property_name in definition:
+            payload[property_name] = definition[property_name]
+
+    return payload
+
+
+def build_discovery_topic(discovery_prefix: str, unique_prefix: str, variable_name: str, component: str = "sensor") -> str:
     safe_discovery_prefix = discovery_prefix.strip("/") or "homeassistant"
     object_id = f"{sanitize_segment(unique_prefix)}_{sanitize_segment(variable_name)}"
-    return f"{safe_discovery_prefix}/sensor/{object_id}/config"
+    return f"{safe_discovery_prefix}/{component}/{object_id}/config"
 
 
 def run_cli_get(cli_path: str) -> dict[str, int]:
@@ -138,6 +218,65 @@ def parse_include_variables(value: str) -> list[str]:
     return [item.strip().lower() for item in value.split(",") if item.strip()]
 
 
+def resolve_ups_status(selected_values: Mapping[str, int], derived_values: Mapping[str, Any]) -> str:
+    """Derive a coarse UPS status from telemetry values."""
+    if derived_values.get("ups_battery_low") == 1:
+        return "battery_low"
+
+    pi_running = derived_values.get("ups_pi_running")
+    external_power = derived_values.get("ups_external_power_present")
+
+    if pi_running == 1 and external_power == 1:
+        return "running_on_external_power"
+    if pi_running == 1 and external_power == 0:
+        return "running_on_battery"
+    if pi_running == 0 and external_power == 1:
+        return "external_power_idle"
+    if pi_running == 0 and external_power == 0:
+        return "battery_idle"
+    if pi_running == 1:
+        return "running_unknown_power"
+    if pi_running == 0:
+        return "stopped_unknown_power"
+    if external_power == 1:
+        return "external_power_present"
+    if external_power == 0:
+        return "battery_only"
+    if "pi_running" in selected_values and selected_values.get("pi_running", 0) <= 0:
+        return "stopped"
+    return "unknown"
+
+
+def compute_derived_values(selected_values: Mapping[str, int]) -> dict[str, Any]:
+    """Compute user-friendly UPS state fields from raw register values."""
+    derived: dict[str, Any] = {}
+
+    if "vin" in selected_values:
+        derived["ups_external_power_present"] = 1 if selected_values["vin"] > 0 else 0
+
+    if "pi_running" in selected_values:
+        derived["ups_pi_running"] = 1 if selected_values["pi_running"] > 0 else 0
+
+    if "vbat" in selected_values and "vbat_shdn" in selected_values:
+        derived["ups_battery_low"] = 1 if selected_values["vbat"] <= selected_values["vbat_shdn"] else 0
+
+    derived["ups_status"] = resolve_ups_status(selected_values, derived)
+    return derived
+
+
+def iter_discovery_entities(variable_names: Sequence[str]) -> list[dict[str, str]]:
+    """Enumerate both raw-variable sensors and derived UPS status entities."""
+    entities = [{"component": "sensor", "key": variable_name} for variable_name in variable_names]
+    entities.extend(
+        {
+            "component": str(definition["component"]),
+            "key": key,
+        }
+        for key, definition in DERIVED_ENTITY_DEFINITIONS.items()
+    )
+    return entities
+
+
 def publish_discovery(
     mqtt_client: Any,
     variables: Sequence[str],
@@ -148,16 +287,36 @@ def publish_discovery(
     device_name: str,
     device_identifier: str,
 ) -> None:
-    for variable_name in variables:
-        topic = build_discovery_topic(discovery_prefix, unique_prefix, variable_name)
-        payload = build_discovery_payload(
-            variable_name=variable_name,
-            state_topic=state_topic,
-            availability_topic=availability_topic,
-            unique_prefix=unique_prefix,
-            device_name=device_name,
-            device_identifier=device_identifier,
+    for entity in iter_discovery_entities(variables):
+        key = entity["key"]
+        component = entity["component"]
+
+        topic = build_discovery_topic(
+            discovery_prefix,
+            unique_prefix,
+            key,
+            component=component,
         )
+
+        if key in DERIVED_ENTITY_DEFINITIONS:
+            payload = build_derived_discovery_payload(
+                key=key,
+                state_topic=state_topic,
+                availability_topic=availability_topic,
+                unique_prefix=unique_prefix,
+                device_name=device_name,
+                device_identifier=device_identifier,
+            )
+        else:
+            payload = build_discovery_payload(
+                variable_name=key,
+                state_topic=state_topic,
+                availability_topic=availability_topic,
+                unique_prefix=unique_prefix,
+                device_name=device_name,
+                device_identifier=device_identifier,
+            )
+
         mqtt_client.publish(topic, json.dumps(payload, separators=(",", ":")), retain=True)
 
 
@@ -252,9 +411,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                             device_identifier=safe_device_id,
                         )
                         discovered_variables = variable_names
-                        logging.info("Published discovery for %d variables", len(variable_names))
+                        logging.info("Published discovery for %d raw variables and %d UPS status entities", len(variable_names), len(DERIVED_ENTITY_DEFINITIONS))
 
                     payload = dict(sorted(selected.items()))
+                    payload.update(compute_derived_values(selected))
                     payload["timestamp"] = int(time.time())
                     mqtt_client.publish(state_topic, json.dumps(payload, separators=(",", ":")), retain=True)
                     logging.debug("Published state payload: %s", payload)

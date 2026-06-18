@@ -6,9 +6,10 @@ Home Assistant app repository for using
 ## Included App
 
 - `lifepo4wered_pi` (`LiFePO4wered-Pi Bridge`)
-  - Builds and runs `lifepo4wered-cli` inside the app container.
+  - Builds and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside the app container.
   - Polls LiFePO4wered/Pi values over I2C (`/dev/i2c-1`).
   - Publishes MQTT discovery + state topics for Home Assistant sensors.
+  - Publishes UPS helper entities: `ups_status`, `ups_external_power_present`, `ups_pi_running`, `ups_battery_low`.
 
 ## Add This Repository to Home Assistant
 
@@ -35,6 +36,18 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 - This app uses the CLI polling path (`lifepo4wered-cli get`) for telemetry publishing.
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
 - This app does not expose register-write settings in add-on options.
+
+## Update Visibility In Home Assistant
+
+To have updates show in the add-on settings page:
+
+1. Bump `lifepo4wered_pi/config.yaml` `version`.
+2. Keep `CHANGELOG.md` in sync with that version.
+3. Push to `main`; the GitHub Actions workflow builds and pushes `ghcr.io/rosstroha/lifepo4wered-ha-os-addon:<version>`.
+4. Refresh add-on repositories in Home Assistant.
+5. Ensure the GHCR package visibility is `public`.
+
+Home Assistant compares installed version vs repository version and then shows update availability.
 
 ## App Documentation
 

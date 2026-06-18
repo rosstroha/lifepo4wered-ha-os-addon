@@ -80,6 +80,18 @@ class DerivedStateTests(unittest.TestCase):
         self.assertEqual(derived["ups_battery_low"], 1)
         self.assertEqual(derived["ups_status"], "battery_low")
 
+    def test_compute_derived_values_ignores_low_vin_noise(self) -> None:
+        derived = lifepo4wered_bridge.compute_derived_values({"pi_running": 1, "vin": 300})
+
+        self.assertEqual(derived["ups_external_power_present"], 0)
+        self.assertEqual(derived["ups_status"], "running_on_battery")
+
+    def test_compute_derived_values_uses_vin_threshold_for_external_power(self) -> None:
+        derived = lifepo4wered_bridge.compute_derived_values({"pi_running": 1, "vin": 3000, "vin_threshold": 5000})
+
+        self.assertEqual(derived["ups_external_power_present"], 0)
+        self.assertEqual(derived["ups_status"], "running_on_battery")
+
 
 class DerivedDiscoveryTests(unittest.TestCase):
     def test_build_derived_discovery_payload_binary_sensor(self) -> None:

@@ -43,6 +43,8 @@ DIAGNOSTIC_VARIABLES = {
     "led_state",
 }
 
+MIN_VIN_EXTERNAL_POWER_MV = 1000
+
 DERIVED_ENTITY_DEFINITIONS: dict[str, dict[str, Any]] = {
     "ups_external_power_present": {
         "component": "binary_sensor",
@@ -252,7 +254,8 @@ def compute_derived_values(selected_values: Mapping[str, int]) -> dict[str, Any]
     derived: dict[str, Any] = {}
 
     if "vin" in selected_values:
-        derived["ups_external_power_present"] = 1 if selected_values["vin"] > 0 else 0
+        vin_threshold_mv = max(MIN_VIN_EXTERNAL_POWER_MV, int(selected_values.get("vin_threshold", MIN_VIN_EXTERNAL_POWER_MV)))
+        derived["ups_external_power_present"] = 1 if selected_values["vin"] >= vin_threshold_mv else 0
 
     if "pi_running" in selected_values:
         derived["ups_pi_running"] = 1 if selected_values["pi_running"] > 0 else 0

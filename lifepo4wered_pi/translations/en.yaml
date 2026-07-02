@@ -32,6 +32,21 @@ configuration:
   include_variables:
     name: Include variables
     description: Optional comma-separated variable names to publish.
+  pi_boot_timeout_seconds:
+    name: Pi boot timeout (seconds)
+    description: Optional timeout before auto-boot after external power returns.
+  pi_shutdown_timeout_seconds:
+    name: Pi shutdown timeout (seconds)
+    description: Optional timeout before shutdown after external power is lost.
+  auto_boot_mode:
+    name: Auto boot mode
+    description: Optional AUTO_BOOT mode to apply at startup.
+  wake_time_minutes:
+    name: Wake time (minutes)
+    description: Optional WAKE_TIME value in minutes.
+  persist_to_flash:
+    name: Persist to flash
+    description: Save configured UPS register changes to flash using CFG_WRITE.
   log_level:
     name: Log level
     description: Logging verbosity.

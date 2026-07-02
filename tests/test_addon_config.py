@@ -107,8 +107,29 @@ class OptionalKeyCoverageTests(unittest.TestCase):
         docs_optional = parse_docs_optional_keys(DOCS_PATH.read_text(encoding="utf-8"))
         self.assertEqual(
             docs_optional,
-            {"mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password", "include_variables"},
+            {
+                "mqtt_host",
+                "mqtt_port",
+                "mqtt_username",
+                "mqtt_password",
+                "include_variables",
+                "pi_boot_timeout_seconds",
+                "pi_shutdown_timeout_seconds",
+                "auto_boot_mode",
+                "wake_time_minutes",
+            },
         )
+
+
+class UpsOptionRangeTests(unittest.TestCase):
+    def test_timeout_schema_matches_register_capacity(self) -> None:
+        schema = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "schema")
+        self.assertEqual(strip_yaml_string(schema["pi_boot_timeout_seconds"]), "int(0,2550)?")
+        self.assertEqual(strip_yaml_string(schema["pi_shutdown_timeout_seconds"]), "int(0,2550)?")
+
+    def test_wake_time_schema_matches_register_capacity(self) -> None:
+        schema = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "schema")
+        self.assertEqual(strip_yaml_string(schema["wake_time_minutes"]), "int(0,65535)?")
 
 
 class UpdateMetadataTests(unittest.TestCase):

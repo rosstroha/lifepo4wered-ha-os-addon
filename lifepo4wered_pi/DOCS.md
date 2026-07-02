@@ -45,6 +45,11 @@ The app also publishes UPS-friendly derived entities:
 - `device_name`: Device name shown in Home Assistant.
 - `device_identifier`: Stable MQTT/HA identifier.
 - `include_variables`: Optional comma-separated subset of variables to publish (example: `vbat,vout,iout`).
+- `pi_boot_timeout_seconds`: Optional timeout in seconds for `PI_BOOT_TO` (`0..2550`).
+- `pi_shutdown_timeout_seconds`: Optional timeout in seconds for `PI_SHDN_TO` (`0..2550`).
+- `auto_boot_mode`: Optional `AUTO_BOOT` mode (`off`, `vbat`, `vbat_smart`, `vin`, `vin_smart`, `no_vin`, `no_vin_smart`).
+- `wake_time_minutes`: Optional wake timer in minutes for `WAKE_TIME` (`0..65535`).
+- `persist_to_flash`: Persist configured UPS register changes by writing `CFG_WRITE=0x46` on startup.
 - `log_level`: `debug`, `info`, `warning`, or `error`.
 
 ## Notes
@@ -52,6 +57,8 @@ The app also publishes UPS-friendly derived entities:
 - The app maps `/dev/i2c-1` into the container.
 - The app starts `lifepo4wered-daemon` to keep Pi-running state synchronized with the LiFePO4wered board.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
+- For UPS options configured in add-on settings, the app writes values and verifies readback on startup.
+- If a UPS option is left unset, the app treats that register as unmanaged and keeps the current device value.
 
 ## Troubleshooting
 

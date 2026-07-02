@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3
+
+- Add optional UPS configuration settings for `AUTO_BOOT` (`auto_boot_mode`) and `WAKE_TIME` (`wake_time_minutes`).
+- Add `persist_to_flash` option to save applied UPS register changes using `CFG_WRITE=0x46`.
+- Fix timeout handling to match LiFePO4wered CLI scaling behavior (remove add-on-side divide-by-10).
+- Align `pi_boot_timeout_seconds` and `pi_shutdown_timeout_seconds` schema ranges with register capacity (`0..2550` seconds).
+
+## 0.2.2
+
+- Add optional add-on settings for UPS timeout behavior: `pi_boot_timeout_seconds` and `pi_shutdown_timeout_seconds`.
+- Apply configured timeout values on startup using `lifepo4wered-cli set PI_BOOT_TO` and `PI_SHDN_TO`.
+
 ## 0.2.1
 
 - Fallback to Supervisor local-build mode (remove prebuilt image reference) for reliable installs while GHCR access is restricted.

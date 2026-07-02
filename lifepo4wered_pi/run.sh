@@ -35,6 +35,166 @@ optional_config_value() {
   echo "${value}"
 }
 
+ups_config_changed="false"
+
+get_register_value() {
+  local register_key="$1"
+  local strict_mode="${2:-true}"
+  local cli_output
+  local register_value
+
+  if ! cli_output="$(/usr/local/bin/lifepo4wered-cli get "${register_key}" 2>&1)"; then
+    if [ "${strict_mode}" = "true" ]; then
+      bashio::log.fatal "Failed to read ${register_key}: ${cli_output}"
+      exit 1
+    fi
+    bashio::log.warning "Unable to read ${register_key} for unmanaged-state logging: ${cli_output}"
+    return 1
+  fi
+
+  register_value="$(printf '%s\n' "${cli_output}" | awk 'NF { print $NF; exit }')"
+  if ! [[ "${register_value}" =~ ^-?[0-9]+$ ]]; then
+    if [ "${strict_mode}" = "true" ]; then
+      bashio::log.fatal "Unexpected ${register_key} readback output: ${cli_output}"
+      exit 1
+    fi
+    bashio::log.warning "Unexpected ${register_key} output while logging unmanaged state: ${cli_output}"
+    return 1
+  fi
+
+  echo "${register_value}"
+}
+
+log_unmanaged_register_state() {
+  local option_key="$1"
+  local register_key="$2"
+  local option_value
+  local actual_value
+
+  option_value="$(optional_config_value "${option_key}")"
+  if ! bashio::var.is_empty "${option_value}"; then
+    return
+  fi
+
+  if actual_value="$(get_register_value "${register_key}" "false")"; then
+    bashio::log.info "${option_key} is unset; using current ${register_key}=${actual_value} from device."
+  fi
+}
+
+set_register_value() {
+  local register_key="$1"
+  local register_value="$2"
+  local source_label="$3"
+  local actual_value
+
+  bashio::log.info "Applying ${register_key}=${register_value} (${source_label})"
+  if ! /usr/local/bin/lifepo4wered-cli set "${register_key}" "${register_value}"; then
+    bashio::log.fatal "Failed to set ${register_key} from ${source_label}"
+    exit 1
+  fi
+  actual_value="$(get_register_value "${register_key}")"
+  if [ "${actual_value}" != "${register_value}" ]; then
+    bashio::log.fatal "Readback mismatch for ${register_key}: expected ${register_value}, got ${actual_value}"
+    exit 1
+  fi
+  bashio::log.info "Confirmed ${register_key}=${actual_value}"
+
+  ups_config_changed="true"
+}
+
+apply_integer_register() {
+  local option_key="$1"
+  local register_key="$2"
+  local min_value="$3"
+  local max_value="$4"
+  local option_value
+
+  option_value="$(optional_config_value "${option_key}")"
+  if bashio::var.is_empty "${option_value}"; then
+    return
+  fi
+
+  if ! [[ "${option_value}" =~ ^[0-9]+$ ]]; then
+    bashio::log.fatal "Invalid ${option_key} value: ${option_value}. Expected non-negative integer."
+    exit 1
+  fi
+
+  if [ "${option_value}" -lt "${min_value}" ] || [ "${option_value}" -gt "${max_value}" ]; then
+    bashio::log.fatal "Invalid ${option_key} value: ${option_value}. Expected ${min_value}..${max_value}."
+    exit 1
+  fi
+
+  set_register_value "${register_key}" "${option_value}" "${option_key}=${option_value}"
+}
+
+apply_timeout_register() {
+  local option_key="$1"
+  local register_key="$2"
+
+  apply_integer_register "${option_key}" "${register_key}" "0" "2550"
+}
+
+apply_auto_boot_mode_register() {
+  local option_key="$1"
+  local auto_boot_mode
+  local auto_boot_value
+
+  auto_boot_mode="$(optional_config_value "${option_key}")"
+  if bashio::var.is_empty "${auto_boot_mode}"; then
+    return
+  fi
+
+  case "${auto_boot_mode}" in
+    off)
+      auto_boot_value="0"
+      ;;
+    vbat)
+      auto_boot_value="1"
+      ;;
+    vbat_smart)
+      auto_boot_value="2"
+      ;;
+    vin)
+      auto_boot_value="3"
+      ;;
+    vin_smart)
+      auto_boot_value="4"
+      ;;
+    no_vin)
+      auto_boot_value="5"
+      ;;
+    no_vin_smart)
+      auto_boot_value="6"
+      ;;
+    *)
+      bashio::log.fatal "Invalid ${option_key} value: ${auto_boot_mode}"
+      exit 1
+      ;;
+  esac
+
+  set_register_value "AUTO_BOOT" "${auto_boot_value}" "${option_key}=${auto_boot_mode}"
+}
+
+persist_settings_if_requested() {
+  local persist_config
+
+  persist_config="$(bashio::config 'persist_to_flash')"
+  if [ "${persist_config}" != "true" ]; then
+    return
+  fi
+
+  if [ "${ups_config_changed}" != "true" ]; then
+    bashio::log.warning "persist_to_flash is enabled but no UPS register changes were requested."
+    return
+  fi
+
+  bashio::log.warning "Persisting LiFePO4wered settings to flash using CFG_WRITE=0x46."
+  if ! /usr/local/bin/lifepo4wered-cli set "CFG_WRITE" "0x46"; then
+    bashio::log.fatal "Failed to persist settings to flash with CFG_WRITE"
+    exit 1
+  fi
+}
+
 mqtt_host="$(optional_config_value 'mqtt_host')"
 mqtt_port="$(optional_config_value 'mqtt_port')"
 mqtt_username="$(optional_config_value 'mqtt_username')"
@@ -94,6 +254,17 @@ args=(
 if [ "${mqtt_tls}" = "true" ]; then
   args+=(--mqtt-tls)
 fi
+
+log_unmanaged_register_state "pi_boot_timeout_seconds" "PI_BOOT_TO"
+log_unmanaged_register_state "pi_shutdown_timeout_seconds" "PI_SHDN_TO"
+log_unmanaged_register_state "auto_boot_mode" "AUTO_BOOT"
+log_unmanaged_register_state "wake_time_minutes" "WAKE_TIME"
+
+apply_timeout_register "pi_boot_timeout_seconds" "PI_BOOT_TO"
+apply_timeout_register "pi_shutdown_timeout_seconds" "PI_SHDN_TO"
+apply_auto_boot_mode_register "auto_boot_mode"
+apply_integer_register "wake_time_minutes" "WAKE_TIME" "0" "65535"
+persist_settings_if_requested
 
 bashio::log.info "Starting LiFePO4wered daemon"
 /usr/local/sbin/lifepo4wered-daemon -f &

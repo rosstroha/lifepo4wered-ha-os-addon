@@ -4,4 +4,17 @@ Home Assistant OS app that runs `lifepo4wered-daemon` and publishes LiFePO4wered
 
 Important: I2C must be enabled on HA OS host first so `/dev/i2c-1` exists.
 
+## Update Safety Warning
+
+> [!WARNING]
+> During HA OS updates, the Pi must stay powered long enough to finish disk writes.
+> Increase `PI_SHDN_TO` (set `pi_shutdown_timeout_seconds`) so power is not cut too early, which can corrupt the filesystem.
+>
+> If you cannot increase `PI_SHDN_TO`, use this workflow instead:
+> 1. Shut down the Pi.
+> 2. Power the Pi from USB-C (not the UPS output).
+> 3. Run the HA OS update.
+> 4. Shut down the Pi again.
+> 5. Power back up from the UPS.
+
 See `DOCS.md` for setup and configuration.

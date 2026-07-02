@@ -35,7 +35,21 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 
 - This app uses the CLI polling path (`lifepo4wered-cli get`) for telemetry publishing.
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
-- This app does not expose register-write settings in add-on options.
+- The app can optionally apply `PI_BOOT_TO`, `PI_SHDN_TO`, `AUTO_BOOT`, and `WAKE_TIME` from add-on options at startup, and optionally persist changes with `CFG_WRITE`.
+- Configured UPS values are verified by readback on startup; unset UPS options are treated as unmanaged and current board values are kept.
+
+## Update Safety Warning
+
+> [!WARNING]
+> During HA OS updates, the Pi must remain powered long enough to complete writes to disk.
+> Increase `PI_SHDN_TO` (configure with add-on option `pi_shutdown_timeout_seconds`) so power is not cut early, which can corrupt the filesystem.
+>
+> Alternative workflow if you do not increase `PI_SHDN_TO`:
+> 1. Shut down the Pi.
+> 2. Power the Pi from USB-C instead of UPS output.
+> 3. Perform the HA OS update.
+> 4. Shut down the Pi again.
+> 5. Power it back up from the UPS.
 
 ## Update Visibility In Home Assistant
 

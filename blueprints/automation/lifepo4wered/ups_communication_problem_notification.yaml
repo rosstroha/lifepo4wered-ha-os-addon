@@ -1,0 +1,111 @@
+blueprint:
+  name: LiFePO4wered UPS Communication Problem Notification
+  description: >-
+    Creates a persistent notification when communication between Home Assistant OS and the LiFePO4wered UPS
+    looks unhealthy. It triggers if the I2C register version sensor reports -2, or if UPS status becomes
+    unknown/unavailable.
+  domain: automation
+  source_url: https://github.com/rosstroha/lifepo4wered-ha-os-addon/blob/main/blueprints/automation/lifepo4wered/ups_communication_problem_notification.yaml
+  input:
+    ups_status_entity:
+      name: UPS Status Sensor
+      description: Usually sensor.lifepo4wered_pi_ups_status
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    i2c_reg_ver_entity:
+      name: I2C Register Version Sensor
+      description: Usually sensor.lifepo4wered_pi_i2c_reg_ver
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    problem_hold_minutes:
+      name: Hold Time For Unknown/Unavailable Status
+      description: Minutes UPS status must stay unknown/unavailable before alerting.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 30
+          mode: box
+          unit_of_measurement: min
+    notification_title:
+      name: Notification Title
+      default: UPS Communication Problem
+      selector:
+        text:
+    notification_id:
+      name: Notification ID
+      description: Stable ID used so the same persistent notification is updated and dismissed.
+      default: lifepo4wered_ups_comm_problem
+      selector:
+        text:
+    dismiss_on_recovery:
+      name: Dismiss Notification On Recovery
+      default: true
+      selector:
+        boolean:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  ups_status_entity: !input ups_status_entity
+  i2c_reg_ver_entity: !input i2c_reg_ver_entity
+  clear_on_recovery: !input dismiss_on_recovery
+  ups_status_state: "{{ states(ups_status_entity) }}"
+  i2c_reg_ver_state: "{{ states(i2c_reg_ver_entity) }}"
+  communication_problem: "{{ i2c_reg_ver_state == '-2' or ups_status_state in ['unknown', 'unavailable'] }}"
+
+trigger:
+  - platform: state
+    entity_id: !input i2c_reg_ver_entity
+    to: "-2"
+  - platform: state
+    entity_id: !input ups_status_entity
+    to: unavailable
+    for:
+      minutes: !input problem_hold_minutes
+  - platform: state
+    entity_id: !input ups_status_entity
+    to: unknown
+    for:
+      minutes: !input problem_hold_minutes
+  - platform: state
+    entity_id: !input i2c_reg_ver_entity
+    from: "-2"
+  - platform: state
+    entity_id: !input ups_status_entity
+    from: unavailable
+  - platform: state
+    entity_id: !input ups_status_entity
+    from: unknown
+
+condition: []
+
+action:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ communication_problem }}"
+        sequence:
+          - service: persistent_notification.create
+            data:
+              title: !input notification_title
+              notification_id: !input notification_id
+              message: >-
+                LiFePO4wered UPS communication appears unhealthy.
+                UPS status ({{ ups_status_entity }}) is "{{ ups_status_state }}".
+                I2C register version ({{ i2c_reg_ver_entity }}) is "{{ i2c_reg_ver_state }}".
+                Check add-on logs for errors like "/dev/i2c-1" or "I2C_REG_VER = -2".
+    default:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ clear_on_recovery }}"
+            sequence:
+              - service: persistent_notification.dismiss
+                data:
+                  notification_id: !input notification_id

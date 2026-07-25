@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Document the required I2C and UART host setup so the board can detect HA OS shutdown completion safely.
+
 ## 0.2.3
 
 - Add optional UPS configuration settings for `AUTO_BOOT` (`auto_boot_mode`) and `WAKE_TIME` (`wake_time_minutes`).

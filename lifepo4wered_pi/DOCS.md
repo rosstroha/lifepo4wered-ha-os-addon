@@ -5,14 +5,24 @@ This app compiles and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside H
 ## Requirements
 
 - Home Assistant OS running on Raspberry Pi with the LiFePO4wered/Pi board attached.
-- I2C enabled on the host (`/dev/i2c-1` must exist on HA OS).
+- I2C enabled on GPIO2/GPIO3 on the host (`/dev/i2c-1` must exist on HA OS).
+- UART enabled on GPIO14/TX through the HA OS-supported boot configuration, with the serial login console disabled.
 - An MQTT broker reachable by Home Assistant.
 
-## Host I2C Setup (Required)
+## Host I2C and UART Setup (Required)
 
-Before starting this app, enable I2C on HA OS using the Home Assistant OS common tasks documentation, then reboot:
-https://www.home-assistant.io/common-tasks/os/
-If `/dev/i2c-1` is missing on host, the app cannot read LiFePO4wered values.
+Before starting this app, use the [Home Assistant OS common tasks](https://www.home-assistant.io/common-tasks/os/)
+guidance to configure the host boot settings, then reboot:
+
+1. Enable I2C on GPIO2/GPIO3.
+2. Enable UART on GPIO14/TX and disable the serial login console.
+
+After reboot, start the app and confirm its log does not report `Could not open file /dev/i2c-1`.
+The app only verifies I2C; it cannot reliably validate the electrical UART shutdown signal from inside the container.
+Do not use a HAT or UART peripheral that holds TX high after shutdown.
+
+UART on GPIO14/TX lets the board detect actual host shutdown completion. Without it, `PI_SHDN_TO` is only a final
+hard-power cutoff, not proof that Home Assistant OS is safe to power off.
 
 ## Installation
 

@@ -23,13 +23,21 @@ Home Assistant app repository for using
 
 - Home Assistant OS on Raspberry Pi.
 - LiFePO4wered/Pi hardware connected.
-- I2C enabled on the HA OS host so `/dev/i2c-1` exists. Use Home Assistant OS common tasks for enabling I2C: https://www.home-assistant.io/common-tasks/os/
+- I2C enabled on GPIO2/GPIO3 on the HA OS host so `/dev/i2c-1` exists.
+- UART enabled on GPIO14/TX through the HA OS-supported boot configuration, with the serial login console disabled.
 - MQTT broker (either the HA MQTT app or an external broker).
 
-## I2C Requirement (Important)
+## Host I2C and UART Setup (Required)
 
-If I2C is not enabled on the host, this add-on cannot communicate with the board and logs will show polling/communication errors.
-After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-on container.
+Use the [Home Assistant OS common tasks](https://www.home-assistant.io/common-tasks/os/) guidance to configure
+the host boot settings, then reboot:
+
+1. Enable I2C on GPIO2/GPIO3.
+2. Enable UART on GPIO14/TX and disable the serial login console.
+
+After reboot, start the add-on and confirm its log does not report `Could not open file /dev/i2c-1`.
+The add-on only verifies I2C; it cannot reliably validate the electrical UART shutdown signal from inside the container.
+Do not use a HAT or UART peripheral that holds TX high after shutdown.
 
 ## Notes
 
@@ -37,6 +45,8 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
 - The app can optionally apply `PI_BOOT_TO`, `PI_SHDN_TO`, `AUTO_BOOT`, and `WAKE_TIME` from add-on options at startup, and optionally persist changes with `CFG_WRITE`.
 - Configured UPS values are verified by readback on startup; unset UPS options are treated as unmanaged and current board values are kept.
+- UART on GPIO14/TX lets the board detect actual host shutdown completion. Without it, `PI_SHDN_TO` is only a final
+  hard-power cutoff, not proof that Home Assistant OS is safe to power off.
 
 ## Update Safety Warning
 

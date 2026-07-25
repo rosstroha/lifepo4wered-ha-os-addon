@@ -4,6 +4,8 @@ Home Assistant OS app that runs `lifepo4wered-daemon` and publishes LiFePO4wered
 
 Important: I2C must be enabled on HA OS host first so `/dev/i2c-1` exists.
 
+When the UPS initiates a shutdown, the app uses its default Supervisor API permission (`hassio_api: true`) to request an orderly HA OS host shutdown. See `DOCS.md` for the behavior and failure handling.
+
 ## Update Safety Warning
 
 > [!WARNING]

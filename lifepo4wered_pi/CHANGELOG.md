@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Route UPS-initiated daemon shutdown requests to the authenticated Supervisor `POST /host/shutdown` API instead of the add-on container's `/sbin/init`.
+- Fail safely with a critical error if the Supervisor token is unavailable or the host-shutdown request is rejected, times out, or cannot be reached.
+
 ## 0.2.3
 
 - Add optional UPS configuration settings for `AUTO_BOOT` (`auto_boot_mode`) and `WAKE_TIME` (`wake_time_minutes`).

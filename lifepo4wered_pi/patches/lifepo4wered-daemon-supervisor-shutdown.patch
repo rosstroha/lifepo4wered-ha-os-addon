@@ -1,0 +1,13 @@
+diff --git a/lifepo4wered-daemon.c b/lifepo4wered-daemon.c
+--- a/lifepo4wered-daemon.c
++++ b/lifepo4wered-daemon.c
+@@ -77,8 +77,8 @@ void shut_down(void) {
+   char *params[3] = {"systemctl", "poweroff", NULL};
+   execv("/bin/systemctl", params);
+ #else
+-  char *params[3] = {"init", "0", NULL};
+-  execv("/sbin/init", params);
++  char *params[2] = {"lifepo4wered-host-shutdown", NULL};
++  execv("/usr/local/sbin/lifepo4wered-host-shutdown", params);
+ #endif
+ }

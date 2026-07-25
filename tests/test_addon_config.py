@@ -146,6 +146,11 @@ class UpdateMetadataTests(unittest.TestCase):
         addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
         self.assertNotIn("image", addon_map)
 
+    def test_addon_config_enables_supervisor_api_for_ups_shutdown(self) -> None:
+        addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
+
+        self.assertEqual(addon_map.get("hassio_api"), "true")
+
 
 if __name__ == "__main__":
     unittest.main()

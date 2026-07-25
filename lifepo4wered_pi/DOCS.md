@@ -7,6 +7,7 @@ This app compiles and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside H
 - Home Assistant OS running on Raspberry Pi with the LiFePO4wered/Pi board attached.
 - I2C enabled on the host (`/dev/i2c-1` must exist on HA OS).
 - An MQTT broker reachable by Home Assistant.
+- Supervisor API access. The app requests the default Supervisor role with `hassio_api: true`, which provides the injected `SUPERVISOR_TOKEN` used for UPS-initiated host shutdown.
 
 ## Host I2C Setup (Required)
 
@@ -56,6 +57,8 @@ The app also publishes UPS-friendly derived entities:
 
 - The app maps `/dev/i2c-1` into the container.
 - The app starts `lifepo4wered-daemon` to keep Pi-running state synchronized with the LiFePO4wered board.
+- When the UPS asks the daemon to shut down (for example after its button press or a low-battery condition), the daemon requests an orderly HA OS shutdown through authenticated `POST http://supervisor/host/shutdown`. It does not use the `force` option.
+- If the Supervisor rejects the request, times out, or cannot be reached, the helper logs a critical error and exits without attempting a container-local shutdown. Set a conservatively long `PI_SHDN_TO` while validating the complete physical shutdown path.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
 - For UPS options configured in add-on settings, the app writes values and verifies readback on startup.
 - If a UPS option is left unset, the app treats that register as unmanaged and keeps the current device value.

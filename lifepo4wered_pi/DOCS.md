@@ -32,6 +32,21 @@ The app also publishes UPS-friendly derived entities:
 - `ups_pi_running`: binary sensor from LiFePO4wered `pi_running`.
 - `ups_battery_low`: binary sensor derived from `vbat <= vbat_shdn`.
 
+## Safe host lifecycle actions
+
+Use the MQTT-discovered **Safe Host Shutdown** and **Safe Host Reboot** buttons for manual HA OS power actions. They are the supported workflow when the UPS needs to know that the host is stopping:
+
+1. The lifecycle controller sends the LiFePO4wered daemon `SIGTERM`.
+2. The vendor daemon performs its normal cleanup; the controller waits for it to exit and verifies `PI_RUNNING=0`.
+3. Only after that verification, the controller requests the matching HA OS shutdown or reboot through Supervisor.
+
+The standard Home Assistant OS host shutdown and reboot controls remain supported as a compatibility path. The controller watches their `hassio.host_shutdown` and `hassio.host_reboot` service calls, performs the same daemon cleanup, and does not issue a duplicate host request. Restarting Home Assistant Core alone does not change the UPS state.
+
+> [!WARNING]
+> The add-on cannot classify an externally forced host stop, power loss, add-on restart/update, or add-on failure. Those cases deliberately preserve the existing UPS state by force-stopping the daemon, just as before. Use one of the two Safe Host buttons when you need a verified UPS transition before a manual host shutdown or reboot.
+
+An unrequested daemon exit is only recorded: `PI_RUNNING=0` is logged as a UPS-requested shutdown; any other readback is logged as a daemon failure. It does not initiate a host shutdown.
+
 ## Options
 
 - `poll_interval_seconds`: Poll interval in seconds.
@@ -56,6 +71,7 @@ The app also publishes UPS-friendly derived entities:
 
 - The app maps `/dev/i2c-1` into the container.
 - The app starts `lifepo4wered-daemon` to keep Pi-running state synchronized with the LiFePO4wered board.
+- The lifecycle controller publishes Safe Host Shutdown and Safe Host Reboot buttons automatically; no additional add-on option is needed.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
 - For UPS options configured in add-on settings, the app writes values and verifies readback on startup.
 - If a UPS option is left unset, the app treats that register as unmanaged and keeps the current device value.

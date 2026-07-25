@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Add a Supervisor-authenticated lifecycle controller for explicit HA OS shutdown and reboot actions.
+- Publish MQTT-discovered Safe Host Shutdown and Safe Host Reboot buttons that verify `PI_RUNNING=0` before requesting the host action.
+- Preserve the existing forced daemon stop for add-on restart, update, failure, and other unclassified container stops.
+
 ## 0.2.3
 
 - Add optional UPS configuration settings for `AUTO_BOOT` (`auto_boot_mode`) and `WAKE_TIME` (`wake_time_minutes`).

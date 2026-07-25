@@ -10,6 +10,7 @@ Home Assistant app repository for using
   - Polls LiFePO4wered/Pi values over I2C (`/dev/i2c-1`).
   - Publishes MQTT discovery + state topics for Home Assistant sensors.
   - Publishes UPS helper entities: `ups_status`, `ups_external_power_present`, `ups_pi_running`, `ups_battery_low`.
+  - Publishes Safe Host Shutdown and Safe Host Reboot buttons that verify the daemon cleanup before requesting the HA OS host action.
 
 ## Add This Repository to Home Assistant
 
@@ -37,6 +38,7 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
 - The app can optionally apply `PI_BOOT_TO`, `PI_SHDN_TO`, `AUTO_BOOT`, and `WAKE_TIME` from add-on options at startup, and optionally persist changes with `CFG_WRITE`.
 - Configured UPS values are verified by readback on startup; unset UPS options are treated as unmanaged and current board values are kept.
+- Use the Safe Host buttons for manual shutdowns or reboots that require an explicit UPS transition. Add-on restarts/updates, power loss, and other externally forced stops remain unclassifiable and preserve the UPS state.
 
 ## Update Safety Warning
 

@@ -3,10 +3,16 @@ set -euo pipefail
 
 daemon_pid=""
 bridge_pid=""
+lifecycle_pid=""
 
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
+
+  if [ -n "${lifecycle_pid}" ] && kill -0 "${lifecycle_pid}" 2>/dev/null; then
+    kill "${lifecycle_pid}" 2>/dev/null || true
+    wait "${lifecycle_pid}" 2>/dev/null || true
+  fi
 
   if [ -n "${bridge_pid}" ] && kill -0 "${bridge_pid}" 2>/dev/null; then
     kill "${bridge_pid}" 2>/dev/null || true
@@ -251,8 +257,11 @@ args=(
   --log-level "${log_level}"
 )
 
+lifecycle_args=()
+
 if [ "${mqtt_tls}" = "true" ]; then
   args+=(--mqtt-tls)
+  lifecycle_args+=(--mqtt-tls)
 fi
 
 log_unmanaged_register_state "pi_boot_timeout_seconds" "PI_BOOT_TO"
@@ -269,6 +278,23 @@ persist_settings_if_requested
 bashio::log.info "Starting LiFePO4wered daemon"
 /usr/local/sbin/lifepo4wered-daemon -f &
 daemon_pid=$!
+
+lifecycle_args+=(
+  --daemon-pid "${daemon_pid}"
+  --mqtt-host "${mqtt_host}"
+  --mqtt-port "${mqtt_port}"
+  --mqtt-username "${mqtt_username}"
+  --mqtt-password "${mqtt_password}"
+  --discovery-prefix "${mqtt_discovery_prefix}"
+  --topic-prefix "${mqtt_topic_prefix}"
+  --device-name "${device_name}"
+  --device-identifier "${device_identifier}"
+  --log-level "${log_level}"
+)
+
+bashio::log.info "Starting LiFePO4wered lifecycle controller"
+python3 /usr/local/bin/lifepo4wered_lifecycle.py "${lifecycle_args[@]}" &
+lifecycle_pid=$!
 
 bashio::log.info "Starting LiFePO4wered bridge"
 python3 /usr/local/bin/lifepo4wered_bridge.py "${args[@]}" &

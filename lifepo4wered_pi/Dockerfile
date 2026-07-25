@@ -14,6 +14,7 @@ RUN apk add --no-cache \
     curl \
     i2c-tools \
     py3-paho-mqtt \
+    py3-websockets \
     python3 \
   && apk add --no-cache --virtual .build-deps \
     build-base \
@@ -33,8 +34,9 @@ RUN apk add --no-cache \
 
 COPY app/lifepo4wered_bridge.py /usr/local/bin/lifepo4wered_bridge.py
 COPY app/lifepo4wered_host_shutdown.sh /usr/local/sbin/lifepo4wered-host-shutdown
+COPY app/lifepo4wered_lifecycle.py /usr/local/bin/lifepo4wered_lifecycle.py
 COPY run.sh /run.sh
 
-RUN chmod a+x /run.sh /usr/local/bin/lifepo4wered_bridge.py /usr/local/sbin/lifepo4wered-host-shutdown
+RUN chmod a+x /run.sh /usr/local/bin/lifepo4wered_bridge.py /usr/local/bin/lifepo4wered_lifecycle.py /usr/local/sbin/lifepo4wered-host-shutdown
 
 CMD [ "/run.sh" ]

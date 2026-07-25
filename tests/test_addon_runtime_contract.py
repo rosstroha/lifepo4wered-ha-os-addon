@@ -4,6 +4,7 @@ import unittest
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOCKERFILE_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "Dockerfile"
 RUN_SH_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "run.sh"
+CONFIG_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "config.yaml"
 
 
 class DockerfileContractTests(unittest.TestCase):
@@ -48,6 +49,31 @@ class RunScriptContractTests(unittest.TestCase):
         content = RUN_SH_PATH.read_text(encoding="utf-8")
         self.assertIn("trap", content)
         self.assertIn("kill", content)
+
+    def test_run_script_starts_lifecycle_controller_with_daemon_pid(self) -> None:
+        content = RUN_SH_PATH.read_text(encoding="utf-8")
+        self.assertIn('lifecycle_pid=""', content)
+        self.assertIn('python3 /usr/local/bin/lifepo4wered_lifecycle.py', content)
+        self.assertIn('--daemon-pid "${daemon_pid}"', content)
+
+    def test_run_script_force_stops_daemon_for_unclassified_addon_stop(self) -> None:
+        content = RUN_SH_PATH.read_text(encoding="utf-8")
+        self.assertIn("kill -KILL \"${daemon_pid}\"", content)
+        self.assertIn('kill "${lifecycle_pid}"', content)
+
+
+class LifecycleAddonContractTests(unittest.TestCase):
+    def test_addon_has_required_core_and_supervisor_access(self) -> None:
+        content = CONFIG_PATH.read_text(encoding="utf-8")
+        self.assertIn("homeassistant_api: true", content)
+        self.assertIn("hassio_api: true", content)
+        self.assertIn("hassio_role: manager", content)
+        self.assertIn("timeout: 30", content)
+
+    def test_image_includes_controller_and_websocket_dependency(self) -> None:
+        content = DOCKERFILE_PATH.read_text(encoding="utf-8")
+        self.assertIn("py3-websockets", content)
+        self.assertIn("COPY app/lifepo4wered_lifecycle.py /usr/local/bin/lifepo4wered_lifecycle.py", content)
 
 
 if __name__ == "__main__":

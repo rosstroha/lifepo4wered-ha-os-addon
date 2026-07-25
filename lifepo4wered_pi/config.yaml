@@ -12,7 +12,10 @@ startup: services
 boot: auto
 init: false
 apparmor: false
+homeassistant_api: true
 hassio_api: true
+hassio_role: manager
+timeout: 30
 devices:
   - /dev/i2c-1
 services:

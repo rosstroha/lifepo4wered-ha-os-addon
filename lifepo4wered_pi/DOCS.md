@@ -41,10 +41,10 @@ Use the MQTT-discovered **Safe Host Shutdown** and **Safe Host Reboot** buttons 
 2. The vendor daemon performs its normal cleanup; the controller waits for it to exit and verifies `PI_RUNNING=0`.
 3. Only after that verification, the controller requests the matching HA OS shutdown or reboot through Supervisor.
 
-The standard Home Assistant OS host shutdown and reboot controls remain supported as a compatibility path. The controller watches their `hassio.host_shutdown` and `hassio.host_reboot` service calls, performs the same daemon cleanup, and does not issue a duplicate host request. Restarting Home Assistant Core alone does not change the UPS state.
+The standard Home Assistant OS host shutdown and reboot controls remain supported as a compatibility path. The controller watches `hassio.host_shutdown` and `hassio.host_reboot` service calls, performs the same daemon cleanup, and does not issue a duplicate host request. For actions sent directly to Supervisor, the launcher detects Supervisor or systemd host teardown and stops the daemon gracefully as the app exits. Restarting Home Assistant Core alone does not change the UPS state.
 
 > [!WARNING]
-> The add-on cannot classify an externally forced host stop, power loss, add-on restart/update, or add-on failure. Those cases deliberately preserve the existing UPS state by force-stopping the daemon, just as before. Use one of the two Safe Host buttons when you need a verified UPS transition before a manual host shutdown or reboot.
+> The add-on cannot classify an externally forced host stop, power loss, add-on restart/update, or add-on failure. Those cases deliberately preserve the existing UPS state by force-stopping the daemon, just as before. Standard Supervisor host actions are classified, but use one of the two Safe Host buttons when you need the `PI_RUNNING=0` transition verified before a manual host shutdown or reboot.
 
 When the UPS itself asks the daemon to shut down, the daemon requests the host shutdown before it exits. Other unrequested daemon exits are only recorded: a `PI_RUNNING=0` readback is logged as a UPS-requested shutdown and any other readback is logged as a daemon failure.
 

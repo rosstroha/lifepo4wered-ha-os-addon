@@ -10,7 +10,7 @@ When the UPS initiates a shutdown, the app uses its default Supervisor API permi
 
 Use the MQTT-discovered **Safe Host Shutdown** and **Safe Host Reboot** buttons for manual HA OS shutdowns and reboots. Each button waits for the LiFePO4wered daemon to perform its normal cleanup and verifies `PI_RUNNING=0` before it requests the host action.
 
-The standard HA OS host controls are handled for compatibility, but externally forced host stops, add-on restarts/updates, and power loss cannot be classified. Those situations deliberately preserve the UPS state by force-stopping the daemon. See `DOCS.md` for the supported workflow and limitations.
+The standard HA OS host controls are also handled: service-call actions are observed before the request, while direct Supervisor shutdown/reboot routes are detected during host teardown. Externally forced host stops, add-on restarts/updates, and power loss cannot be classified, so those situations deliberately preserve the UPS state by force-stopping the daemon. See `DOCS.md` for the supported workflow and limitations.
 
 ## Update Safety Warning
 

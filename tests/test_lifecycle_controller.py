@@ -2,9 +2,12 @@ import pathlib
 import subprocess
 import sys
 import threading
+import types
 import unittest
 import asyncio
 import json
+from types import SimpleNamespace
+from unittest.mock import patch
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP_PATH = PROJECT_ROOT / "lifepo4wered_pi" / "app"
@@ -163,25 +166,29 @@ class SafeActionTests(unittest.TestCase):
             self.assertFalse(controller.handle_safe_action("shutdown"))
         self.assertEqual(host_actions, [])
 
-    def test_supervisor_failure_does_not_repeat_host_request(self) -> None:
+    def test_supervisor_failure_requests_addon_restart_and_allows_retry(self) -> None:
         host_actions: list[str] = []
+        restart_requests: list[bool] = []
 
-        def failed_host_request(action: str) -> None:
+        def host_request(action: str) -> None:
             host_actions.append(action)
-            raise RuntimeError("Supervisor unavailable")
+            if len(host_actions) == 1:
+                raise RuntimeError("Supervisor unavailable")
 
         controller = lifepo4wered_lifecycle.LifecycleController(
             daemon_pid=123,
             terminate_daemon=lambda: None,
             daemon_is_running=lambda: False,
             read_pi_running=lambda: 0,
-            request_host_action=failed_host_request,
+            request_host_action=host_request,
+            request_addon_restart=lambda: restart_requests.append(True),
         )
 
         with self.assertLogs(level="ERROR"):
             self.assertFalse(controller.handle_safe_action("reboot"))
-            self.assertFalse(controller.handle_safe_action("reboot"))
-        self.assertEqual(host_actions, ["reboot"])
+        self.assertTrue(controller.handle_safe_action("reboot"))
+        self.assertEqual(host_actions, ["reboot", "reboot"])
+        self.assertEqual(restart_requests, [True])
 
     def test_serializes_competing_safe_actions(self) -> None:
         first_read_started = threading.Event()
@@ -256,8 +263,16 @@ class SupervisorApiTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer supervisor-token")
         self.assertEqual(timeout, 10)
 
+    def test_passes_supervisor_timeout_by_keyword(self) -> None:
+        def opener(_request: object, *, timeout: int) -> FakeSupervisorResponse:
+            self.assertEqual(timeout, 10)
+            return FakeSupervisorResponse(200)
+
+        lifepo4wered_lifecycle.request_supervisor_host_action("shutdown", "supervisor-token", opener=opener)
+
     def test_rejects_supervisor_api_failure(self) -> None:
-        def opener(_request: object, _timeout: int) -> FakeSupervisorResponse:
+        def opener(_request: object, *, timeout: int) -> FakeSupervisorResponse:
+            self.assertEqual(timeout, 10)
             return FakeSupervisorResponse(500)
 
         self.assertTrue(hasattr(lifepo4wered_lifecycle, "request_supervisor_host_action"))
@@ -330,6 +345,64 @@ class MqttButtonTests(unittest.TestCase):
             self.assertFalse(controller.handle_mqtt_command("lifepo4wered/other/command", b"PRESS", retained=False))
 
         self.assertEqual(host_actions, [])
+
+    def test_resubscribes_to_button_commands_after_mqtt_reconnect(self) -> None:
+        command_topics = lifepo4wered_lifecycle.build_button_command_topics("lifepo4wered", "lifepo4wered_pi")
+
+        class MqttClient:
+            def __init__(self, **_kwargs: object) -> None:
+                self.on_connect = None
+                self.subscriptions: list[str] = []
+
+            def connect(self, *_args: object, **_kwargs: object) -> None:
+                return None
+
+            def loop_start(self) -> None:
+                return None
+
+            def publish(self, *_args: object, **_kwargs: object) -> None:
+                return None
+
+            def subscribe(self, topic: str) -> None:
+                self.subscriptions.append(topic)
+
+        mqtt_module = types.ModuleType("paho.mqtt.client")
+        mqtt_module.Client = MqttClient
+        mqtt_module.MQTTv311 = object()
+        mqtt_package = types.ModuleType("paho.mqtt")
+        mqtt_package.client = mqtt_module
+        paho_package = types.ModuleType("paho")
+        paho_package.mqtt = mqtt_package
+        controller = lifepo4wered_lifecycle.LifecycleController(
+            daemon_pid=123,
+            terminate_daemon=lambda: None,
+            daemon_is_running=lambda: False,
+            read_pi_running=lambda: 0,
+            request_host_action=lambda _action: None,
+            command_topics=command_topics,
+        )
+        args = SimpleNamespace(
+            device_identifier="lifepo4wered_pi",
+            mqtt_username="",
+            mqtt_password="",
+            mqtt_tls=False,
+            mqtt_host="broker",
+            mqtt_port=1883,
+            discovery_prefix="homeassistant",
+            device_name="LiFePO4wered Pi",
+        )
+
+        with patch.dict(
+            sys.modules,
+            {"paho": paho_package, "paho.mqtt": mqtt_package, "paho.mqtt.client": mqtt_module},
+        ):
+            client = lifepo4wered_lifecycle.configure_mqtt_client(args, controller, command_topics)
+
+        self.assertIsNotNone(client.on_connect)
+        client.on_connect(client, None, {}, 0)
+        client.on_connect(client, None, {}, 0)
+
+        self.assertEqual(client.subscriptions, list(command_topics.values()) * 2)
 
 
 class DaemonExitTests(unittest.TestCase):

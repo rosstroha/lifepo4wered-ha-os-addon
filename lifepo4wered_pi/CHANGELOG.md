@@ -6,6 +6,9 @@
 - Fail safely with a critical error if the Supervisor token is unavailable or the host-shutdown request is rejected, times out, or cannot be reached.
 - Add a Supervisor-authenticated lifecycle controller for explicit HA OS shutdown and reboot actions.
 - Publish MQTT-discovered Safe Host Shutdown and Safe Host Reboot buttons that verify `PI_RUNNING=0` before requesting the host action.
+- Recover from rejected Supervisor host actions by exiting the controller and restarting the app, allowing the daemon and safe-action path to recover.
+- Gracefully stop the daemon for direct Supervisor host shutdowns and reboots detected through Supervisor/systemd host state.
+- Restart the app if its lifecycle controller exits, and restore safe-button MQTT subscriptions after broker reconnects.
 - Preserve the existing forced daemon stop for add-on restart, update, failure, and other unclassified container stops.
 
 ## 0.2.3

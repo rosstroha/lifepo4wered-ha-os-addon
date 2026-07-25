@@ -38,7 +38,7 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
 - The app can optionally apply `PI_BOOT_TO`, `PI_SHDN_TO`, `AUTO_BOOT`, and `WAKE_TIME` from add-on options at startup, and optionally persist changes with `CFG_WRITE`.
 - Configured UPS values are verified by readback on startup; unset UPS options are treated as unmanaged and current board values are kept.
-- Use the Safe Host buttons for manual shutdowns or reboots that require an explicit UPS transition. Add-on restarts/updates, power loss, and other externally forced stops remain unclassifiable and preserve the UPS state.
+- Use the Safe Host buttons for manual shutdowns or reboots that require an explicit, verified UPS transition. Standard HA OS host shutdowns and reboots also stop the daemon gracefully; add-on restarts/updates, power loss, and externally forced stops remain unclassifiable and preserve the UPS state.
 
 ## Update Safety Warning
 

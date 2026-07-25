@@ -141,7 +141,7 @@ def request_supervisor_host_action(action: str, supervisor_token: str, opener: A
         },
         method="POST",
     )
-    with opener(request, 10) as response:
+    with opener(request, timeout=10) as response:
         status = response.getcode()
     if not 200 <= status < 300:
         raise RuntimeError(f"Supervisor host {action} request failed with HTTP {status}")
@@ -190,6 +190,7 @@ class LifecycleController:
         daemon_is_running: Any,
         read_pi_running: Any,
         request_host_action: Any,
+        request_addon_restart: Any = lambda: None,
         command_topics: dict[str, str] | None = None,
         transition_timeout_seconds: float = 20,
     ) -> None:
@@ -198,6 +199,7 @@ class LifecycleController:
         self._daemon_is_running = daemon_is_running
         self._read_pi_running = read_pi_running
         self._request_host_action = request_host_action
+        self._request_addon_restart = request_addon_restart
         self._command_topics = command_topics or {}
         self._transition_timeout_seconds = transition_timeout_seconds
         self._daemon_stop_requested = False
@@ -258,6 +260,8 @@ class LifecycleController:
             self._request_host_action(action)
         except Exception as error:
             logging.error("Supervisor host %s request failed: %s", action, error)
+            self._host_request_attempted = False
+            self._request_addon_restart()
             return False
 
         self._completed_action = action
@@ -422,11 +426,15 @@ def configure_mqtt_client(args: argparse.Namespace, controller: LifecycleControl
         if controller.handle_mqtt_command(message.topic, message.payload, bool(message.retain)):
             logging.info("Accepted safe lifecycle command on %s", message.topic)
 
+    def on_connect(client: Any, _userdata: Any, _flags: Any, result_code: int) -> None:
+        if result_code == 0:
+            for command_topic in command_topics.values():
+                client.subscribe(command_topic)
+
+    mqtt_client.on_connect = on_connect
     mqtt_client.on_message = on_message
     mqtt_client.connect(args.mqtt_host, args.mqtt_port, keepalive=60)
     mqtt_client.loop_start()
-    for command_topic in command_topics.values():
-        mqtt_client.subscribe(command_topic)
     publish_button_discovery(
         mqtt_client,
         args.discovery_prefix,
@@ -451,15 +459,22 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     command_topics = build_button_command_topics(args.topic_prefix, args.device_identifier)
+    stop_event = threading.Event()
+    restart_requested = threading.Event()
+
+    def request_addon_restart() -> None:
+        restart_requested.set()
+        stop_event.set()
+
     controller = LifecycleController(
         daemon_pid=args.daemon_pid,
         terminate_daemon=lambda: terminate_daemon(args.daemon_pid),
         daemon_is_running=lambda: daemon_is_running(args.daemon_pid),
         read_pi_running=lambda: read_pi_running(args.cli_path),
         request_host_action=lambda action: request_supervisor_host_action(action, supervisor_token),
+        request_addon_restart=request_addon_restart,
         command_topics=command_topics,
     )
-    stop_event = threading.Event()
 
     def request_stop(_signum: int, _frame: Any) -> None:
         stop_event.set()
@@ -479,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
             mqtt_client.loop_stop()
             mqtt_client.disconnect()
 
-    return 0
+    return 1 if restart_requested.is_set() else 0
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ COPY patches/lifepo4wered-daemon-supervisor-shutdown.patch /tmp/lifepo4wered-dae
 
 RUN apk add --no-cache \
     curl \
+    dbus \
     i2c-tools \
     py3-paho-mqtt \
     py3-websockets \

@@ -12,6 +12,7 @@ startup: services
 boot: auto
 init: false
 apparmor: false
+host_dbus: true
 homeassistant_api: true
 hassio_api: true
 hassio_role: manager

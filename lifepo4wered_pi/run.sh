@@ -5,6 +5,29 @@ daemon_pid=""
 bridge_pid=""
 lifecycle_pid=""
 
+host_is_stopping() {
+  local supervisor_state
+  local systemd_state
+
+  if systemd_state="$(dbus-send --system --print-reply \
+    --dest=org.freedesktop.systemd1 \
+    /org/freedesktop/systemd1 \
+    org.freedesktop.DBus.Properties.Get \
+    string:org.freedesktop.systemd1.Manager \
+    string:SystemState 2>/dev/null)" \
+    && [[ "${systemd_state}" =~ string[[:space:]]+\"stopping\" ]]; then
+    return 0
+  fi
+
+  if ! supervisor_state="$(curl --silent --show-error --max-time 2 \
+    --header "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" \
+    http://supervisor/info 2>/dev/null)"; then
+    return 1
+  fi
+
+  [[ "${supervisor_state}" == *"state: shutdown"* ]]
+}
+
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
@@ -20,8 +43,13 @@ cleanup() {
   fi
 
   if [ -n "${daemon_pid}" ] && kill -0 "${daemon_pid}" 2>/dev/null; then
-    # Avoid signaling PI shutdown on add-on restarts by forcing stop.
-    kill -KILL "${daemon_pid}" 2>/dev/null || true
+    if host_is_stopping; then
+      bashio::log.info "Host shutdown or reboot detected; stopping LiFePO4wered daemon gracefully"
+      kill "${daemon_pid}" 2>/dev/null || true
+    else
+      # Avoid signaling PI shutdown on add-on restarts by forcing stop.
+      kill -KILL "${daemon_pid}" 2>/dev/null || true
+    fi
     wait "${daemon_pid}" 2>/dev/null || true
   fi
 
@@ -301,8 +329,8 @@ python3 /usr/local/bin/lifepo4wered_bridge.py "${args[@]}" &
 bridge_pid=$!
 
 set +e
-wait "${bridge_pid}"
-bridge_status=$?
+wait -n "${bridge_pid}" "${lifecycle_pid}"
+process_status=$?
 set -e
 
-exit "${bridge_status}"
+exit "${process_status}"

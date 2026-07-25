@@ -61,6 +61,19 @@ class RunScriptContractTests(unittest.TestCase):
         self.assertIn("kill -KILL \"${daemon_pid}\"", content)
         self.assertIn('kill "${lifecycle_pid}"', content)
 
+    def test_run_script_gracefully_stops_daemon_during_host_shutdown_or_reboot(self) -> None:
+        content = RUN_SH_PATH.read_text(encoding="utf-8")
+        self.assertIn("host_is_stopping", content)
+        self.assertIn("org.freedesktop.systemd1.Manager", content)
+        self.assertIn("http://supervisor/info", content)
+        self.assertIn("state: shutdown", content)
+        self.assertIn('if host_is_stopping; then', content)
+        self.assertIn('kill "${daemon_pid}"', content)
+
+    def test_run_script_exits_when_lifecycle_controller_exits(self) -> None:
+        content = RUN_SH_PATH.read_text(encoding="utf-8")
+        self.assertIn('wait -n "${bridge_pid}" "${lifecycle_pid}"', content)
+
 
 class LifecycleAddonContractTests(unittest.TestCase):
     def test_addon_has_required_core_and_supervisor_access(self) -> None:
@@ -74,6 +87,12 @@ class LifecycleAddonContractTests(unittest.TestCase):
         content = DOCKERFILE_PATH.read_text(encoding="utf-8")
         self.assertIn("py3-websockets", content)
         self.assertIn("COPY app/lifepo4wered_lifecycle.py /usr/local/bin/lifepo4wered_lifecycle.py", content)
+
+    def test_addon_can_observe_host_systemd_shutdown_state(self) -> None:
+        config = CONFIG_PATH.read_text(encoding="utf-8")
+        dockerfile = DOCKERFILE_PATH.read_text(encoding="utf-8")
+        self.assertIn("host_dbus: true", config)
+        self.assertIn("dbus", dockerfile)
 
 
 if __name__ == "__main__":

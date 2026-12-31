@@ -55,6 +55,7 @@ RUN set -eu; \
     rm -rf /tmp/verified-apks
 
 COPY app/lifepo4wered_bridge.py /usr/local/bin/lifepo4wered_bridge.py
+COPY app/lifepo4wered_settings.py /usr/local/bin/lifepo4wered_settings.py
 COPY app/lifepo4wered_host_shutdown.sh /usr/local/sbin/lifepo4wered-host-shutdown
 COPY app/lifepo4wered_host_state.py /usr/local/bin/lifepo4wered_host_state.py
 COPY app/lifepo4wered_lifecycle.py /usr/local/bin/lifepo4wered_lifecycle.py

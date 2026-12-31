@@ -62,7 +62,7 @@ def parse_translation_descriptions(content: str) -> dict[str, str]:
             continue
         if current_key and line.startswith("    description:"):
             _, _, raw_description = line.partition(":")
-            descriptions[current_key] = raw_description.strip()
+            descriptions[current_key] = strip_yaml_string(raw_description)
 
     return descriptions
 
@@ -87,14 +87,12 @@ class AddonConfigSchemaTests(unittest.TestCase):
         self.assertEqual(docs_optional, translation_optional)
 
     def test_fields_described_as_optional_are_truly_optional_in_schema(self) -> None:
-        options = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "options")
         schema = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "schema")
         translation_descriptions = parse_translation_descriptions(TRANSLATIONS_PATH.read_text(encoding="utf-8"))
         optional_keys = [key for key, description in translation_descriptions.items() if description.startswith("Optional")]
 
         self.assertGreater(len(optional_keys), 0)
         for key in optional_keys:
-            self.assertNotIn(key, options, f"{key} should not be in options defaults if it is optional")
             self.assertIn(key, schema, f"{key} missing in schema")
             self.assertTrue(
                 strip_yaml_string(schema[key]).endswith("?"),
@@ -124,12 +122,12 @@ class OptionalKeyCoverageTests(unittest.TestCase):
 class UpsOptionRangeTests(unittest.TestCase):
     def test_timeout_schema_matches_register_capacity(self) -> None:
         schema = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "schema")
-        self.assertEqual(strip_yaml_string(schema["pi_boot_timeout_seconds"]), "int(0,2550)?")
-        self.assertEqual(strip_yaml_string(schema["pi_shutdown_timeout_seconds"]), "int(0,2550)?")
+        self.assertEqual(strip_yaml_string(schema["pi_boot_timeout_seconds"]), "int(-1,2550)?")
+        self.assertEqual(strip_yaml_string(schema["pi_shutdown_timeout_seconds"]), "int(-1,2550)?")
 
     def test_wake_time_schema_matches_register_capacity(self) -> None:
         schema = parse_top_level_mapping(CONFIG_PATH.read_text(encoding="utf-8"), "schema")
-        self.assertEqual(strip_yaml_string(schema["wake_time_minutes"]), "int(0,65535)?")
+        self.assertEqual(strip_yaml_string(schema["wake_time_minutes"]), "int(-1,65535)?")
 
 
 class UpdateMetadataTests(unittest.TestCase):

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+
+- Read unset UPS settings on first start. Keep the saved readings across updates and reinstalls that retain app configuration.
+- Use **Reload settings from UPS** to replace the four displayed settings without writing to the board.
+- Prefill the variable filter with `all` and show defaults below each field.
+
 ## 0.2.6
 
 - Install and update from prebuilt ARM64 and AMD64 images. The Pi no longer downloads Alpine build packages or compiles the app.

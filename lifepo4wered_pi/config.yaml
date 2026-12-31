@@ -1,5 +1,5 @@
 name: "LiFePO4wered-Pi Bridge"
-version: "0.2.6"
+version: "0.2.7"
 image: "ghcr.io/rosstroha/lifepo4wered-pi"
 slug: "lifepo4wered_pi"
 description: "Expose LiFePO4wered/Pi telemetry as Home Assistant MQTT sensors"
@@ -17,6 +17,9 @@ hassio_role: manager
 timeout: 30
 devices:
   - /dev/i2c-1
+map:
+  - type: app_config
+    read_only: false
 services:
   - mqtt:want
 options:
@@ -26,6 +29,12 @@ options:
   mqtt_topic_prefix: "lifepo4wered"
   device_name: "LiFePO4wered Pi"
   device_identifier: "lifepo4wered_pi"
+  include_variables: "all"
+  pi_boot_timeout_seconds: -1
+  pi_shutdown_timeout_seconds: -1
+  auto_boot_mode: "unchanged"
+  wake_time_minutes: -1
+  reload_ups_settings: false
   persist_to_flash: false
   log_level: "info"
 schema:
@@ -40,9 +49,10 @@ schema:
   device_name: str
   device_identifier: str
   include_variables: "str?"
-  pi_boot_timeout_seconds: "int(0,2550)?"
-  pi_shutdown_timeout_seconds: "int(0,2550)?"
-  auto_boot_mode: "list(off|vbat|vbat_smart|vin|vin_smart|no_vin|no_vin_smart)?"
-  wake_time_minutes: "int(0,65535)?"
+  pi_boot_timeout_seconds: "int(-1,2550)?"
+  pi_shutdown_timeout_seconds: "int(-1,2550)?"
+  auto_boot_mode: "list(unchanged|off|vbat|vbat_smart|vin|vin_smart|no_vin|no_vin_smart)?"
+  wake_time_minutes: "int(-1,65535)?"
+  reload_ups_settings: bool
   persist_to_flash: bool
   log_level: "list(debug|info|warning|error)"

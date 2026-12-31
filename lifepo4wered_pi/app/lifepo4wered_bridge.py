@@ -217,6 +217,9 @@ def run_cli_get(cli_path: str) -> dict[str, int]:
 
 
 def parse_include_variables(value: str) -> list[str]:
+    if value.strip().lower() == "all":
+        return []
+
     return [item.strip().lower() for item in value.split(",") if item.strip()]
 
 

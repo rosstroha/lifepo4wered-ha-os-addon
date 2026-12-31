@@ -864,7 +864,6 @@ class Launcher:
                     [config_program, "--apply-ups-config"],
                     check=False,
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
                     timeout=min(5.0, remaining),
                 )
             except (OSError, subprocess.SubprocessError) as error:

@@ -31,22 +31,25 @@ configuration:
     description: Stable internal identifier used in MQTT topics and entities.
   include_variables:
     name: Include variables
-    description: Optional comma-separated variable names to publish.
+    description: "Optional comma-separated names to publish, such as vbat,vout. Default: all (publish every available variable)."
   pi_boot_timeout_seconds:
     name: Pi boot timeout (seconds)
-    description: Optional timeout before auto-boot after external power returns.
+    description: "Optional time for the Pi to finish booting. Default: read from the UPS on first start. Use -1 to stop applying overrides."
   pi_shutdown_timeout_seconds:
     name: Pi shutdown timeout (seconds)
-    description: Optional timeout before shutdown after external power is lost.
+    description: "Optional time to shut down before power cuts off. Default: read from the UPS on first start. Use -1 to stop applying overrides."
   auto_boot_mode:
     name: Auto boot mode
-    description: Optional AUTO_BOOT mode to apply at startup.
+    description: "Optional auto boot mode. Default: read from the UPS on first start. Select unchanged to stop applying overrides."
   wake_time_minutes:
     name: Wake time (minutes)
-    description: Optional WAKE_TIME value in minutes.
+    description: "Optional delay before the UPS wakes the Pi. Default: read from the UPS on first start. Use -1 to stop applying overrides."
+  reload_ups_settings:
+    name: Reload settings from UPS
+    description: "Save and restart to replace all four settings with current UPS values, including manual overrides. Refresh this page afterward. Default: off."
   persist_to_flash:
     name: Persist to flash
-    description: Save configured UPS register changes to flash using CFG_WRITE.
+    description: "Save configured UPS settings to flash. Default: off."
   log_level:
     name: Log level
     description: Logging verbosity.

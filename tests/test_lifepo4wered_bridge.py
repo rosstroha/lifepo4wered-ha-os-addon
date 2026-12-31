@@ -27,10 +27,19 @@ ignore this line
 
 
 class SelectionTests(unittest.TestCase):
+    def test_all_and_unset_publish_every_available_variable(self) -> None:
+        values = {"vbat": 3312, "vout": 5000, "pi_running": 1}
+
+        for option in ("all", ""):
+            with self.subTest(option=option):
+                included = lifepo4wered_bridge.parse_include_variables(option)
+                self.assertEqual(lifepo4wered_bridge.select_values(values, included), values)
+
     def test_select_values_filters_when_include_variables_set(self) -> None:
         values = {"vbat": 3312, "vout": 5000, "pi_running": 1}
 
-        selected = lifepo4wered_bridge.select_values(values, ["vbat", "pi_running"])
+        included = lifepo4wered_bridge.parse_include_variables("vbat, pi_running")
+        selected = lifepo4wered_bridge.select_values(values, included)
 
         self.assertEqual(selected, {"vbat": 3312, "pi_running": 1})
 

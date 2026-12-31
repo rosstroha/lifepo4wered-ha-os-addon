@@ -17,8 +17,12 @@ If `/dev/i2c-1` is missing on host, the app cannot read LiFePO4wered values.
 
 ## Installation
 
-1. In Home Assistant, add this repository URL in **Settings -> Add-ons -> Add-on Store -> Repositories**.
-2. Install **LiFePO4wered-Pi Bridge**.
+Use the Home Assistant OS **app store**. If the Marketplace says “the Marketplace does not install apps,” use these steps instead.
+
+1. As an administrator, [open the prefilled repository dialog](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Frosstroha%2Flifepo4wered-ha-os-addon) and select **Add**.
+   To add it manually, go to **Settings > Apps > Install app > Menu > Repositories > Add**.
+   Enter `https://github.com/rosstroha/lifepo4wered-ha-os-addon` and select **Add**.
+2. In **Settings > Apps > Install app**, open **LiFePO4wered-Pi Bridge** and select **Install**.
 3. If you use Home Assistant's MQTT app, leave `mqtt_host` empty to auto-discover service credentials.
 4. If you use an external broker, set `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password`, and optionally `mqtt_tls`.
 5. Start the app.
@@ -49,6 +53,20 @@ The Safe MQTT button is the only pre-request verification path. Home Assistant `
 
 When a safe transition or an unrequested daemon exit leaves `PI_RUNNING=0` without confirmed host teardown, the in-process supervisor restores the daemon and lifecycle controller. It records each transition atomically, enforces absolute deadlines for every active controller phase, watches ambiguous host outcomes for five seconds, and retries recovery until the daemon is alive with `PI_RUNNING=1`. The launcher establishes that daemon supervision before resolving MQTT service metadata or applying add-on UPS settings: missing broker metadata therefore retries only the MQTT workers. Requested UPS configuration failures, timeouts, and readback mismatches are retried with bounded delays and reported as configuration failures; the verified daemon and MQTT workers remain supervised, but the configuration is never presented as applied. MQTT lifecycle and telemetry bridge failures use capped `0, 1, 2, 4, 8, 10`-second backoff while the verified power-management daemon keeps running. External stop signals are deferred until either teardown is confirmed or that safe running state is restored.
 
+## Load settings from the UPS
+
+On the first start with this feature, the app reads the boot and shutdown timeouts, auto boot mode, and wake timer. It fills unset fields and preserves manual overrides. Refresh **Configuration** to see the readings.
+
+The app saves the last successful reading in `ups-snapshot.json` in its public configuration folder. Updates skip the import. Reinstalls reuse the saved readings if you keep the app configuration during uninstall. Deleting the configuration removes the record. Normal telemetry polling continues independently.
+
+To replace all four settings, including manual overrides:
+
+1. Turn on **Reload settings from UPS** in **Configuration**.
+2. Select **Save** and restart the app.
+3. Refresh **Configuration**. The switch turns off after a successful import.
+
+Reload skips all UPS and flash writes. If the import fails, check the app log and restart to retry.
+
 ## Options
 
 - `poll_interval_seconds`: Poll interval in seconds.
@@ -61,12 +79,13 @@ When a safe transition or an unrequested daemon exit leaves `PI_RUNNING=0` witho
 - `mqtt_topic_prefix`: Telemetry root topic (default `lifepo4wered`).
 - `device_name`: Device name shown in Home Assistant.
 - `device_identifier`: Stable MQTT/HA identifier.
-- `include_variables`: Optional comma-separated subset of variables to publish (example: `vbat,vout,iout`).
-- `pi_boot_timeout_seconds`: Optional timeout in seconds for `PI_BOOT_TO` (`0..2550`).
-- `pi_shutdown_timeout_seconds`: Optional timeout in seconds for `PI_SHDN_TO` (`0..2550`).
+- `include_variables`: Optional comma-separated names to publish (example: `vbat,vout,iout`). The default `all` publishes every available variable.
+- `pi_boot_timeout_seconds`: Optional boot timeout for `PI_BOOT_TO` (`0..2550` seconds).
+- `pi_shutdown_timeout_seconds`: Optional shutdown timeout for `PI_SHDN_TO` (`0..2550` seconds).
 - `auto_boot_mode`: Optional `AUTO_BOOT` mode (`off`, `vbat`, `vbat_smart`, `vin`, `vin_smart`, `no_vin`, `no_vin_smart`).
-- `wake_time_minutes`: Optional wake timer in minutes for `WAKE_TIME` (`0..65535`).
-- `persist_to_flash`: Persist configured UPS register changes by writing `CFG_WRITE=0x46` on startup.
+- `wake_time_minutes`: Optional wake timer for `WAKE_TIME` (`0..65535` minutes).
+- `reload_ups_settings`: Replace all four settings from the UPS at the next start. Defaults to off.
+- `persist_to_flash`: Save configured UPS changes to flash with `CFG_WRITE=0x46` on startup. Defaults to off.
 - `log_level`: `debug`, `info`, `warning`, or `error`.
 
 ## Notes
@@ -77,8 +96,8 @@ When a safe transition or an unrequested daemon exit leaves `PI_RUNNING=0` witho
 - If the Supervisor rejects the request, times out, or cannot be reached, the helper logs a critical error and exits without attempting a container-local shutdown. Set a conservatively long `PI_SHDN_TO` while validating the complete physical shutdown path.
 - The lifecycle controller publishes Safe Host Shutdown automatically; no additional add-on option is needed. Its retained lifecycle availability remains `offline` during startup and recovery and becomes `online` only after discovery and command-subscription acknowledgements.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
-- For UPS options configured in add-on settings, the app writes values and verifies readback on startup.
-- If a UPS option is left unset, the app treats that register as unmanaged and keeps the current device value.
+- Imported readings are for display. When you change a value, the app applies and verifies that override on each startup.
+- To stop applying an override, clear the field, set a timer to `-1`, or select `unchanged` for auto boot. `0` and `off` are explicit values.
 
 ## Troubleshooting
 

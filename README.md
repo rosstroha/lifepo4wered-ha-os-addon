@@ -12,13 +12,16 @@ Home Assistant app repository for using
   - Publishes UPS helper entities: `ups_status`, `ups_external_power_present`, `ups_pi_running`, `ups_battery_low`.
   - Publishes a Safe Host Shutdown button that verifies daemon cleanup before requesting the HA OS host shutdown action.
 
-## Add This Repository to Home Assistant
+## Install LiFePO4wered-Pi Bridge
 
-1. Open **Settings -> Add-ons -> Add-on Store**.
-2. Click the top-right menu, then **Repositories**.
-3. Add:
-   - `https://github.com/rosstroha/lifepo4wered-ha-os-addon`
-4. Install **LiFePO4wered-Pi Bridge**.
+Use the **app store** on Home Assistant OS. The Marketplace cannot install apps.
+
+1. As an administrator, [open the prefilled repository dialog](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Frosstroha%2Flifepo4wered-ha-os-addon) and select **Add**.
+2. In **Settings > Apps > Install app**, search for **LiFePO4wered-Pi Bridge**.
+3. Open the app and select **Install**.
+
+To add the repository manually, go to **Settings > Apps > Install app > Menu > Repositories > Add**.
+Enter `https://github.com/rosstroha/lifepo4wered-ha-os-addon` and select **Add**.
 
 ## Requirements
 

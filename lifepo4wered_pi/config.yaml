@@ -1,19 +1,16 @@
 name: "LiFePO4wered-Pi Bridge"
-version: "0.2.4"
+version: "0.2.5"
 slug: "lifepo4wered_pi"
 description: "Expose LiFePO4wered/Pi telemetry as Home Assistant MQTT sensors"
 url: "https://github.com/rosstroha/lifepo4wered-ha-os-addon"
 arch:
   - aarch64
-  - armv7
-  - armhf
   - amd64
 startup: services
 boot: auto
 init: false
 apparmor: false
 host_dbus: true
-homeassistant_api: true
 hassio_api: true
 hassio_role: manager
 timeout: 30

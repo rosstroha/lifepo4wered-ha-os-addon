@@ -4,28 +4,34 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import contextlib
 import json
 import logging
 import os
+import queue
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
+from lifepo4wered_host_state import SHUTDOWN_NOT_READY_MESSAGE
+from lifepo4wered_transition import TransitionMarkerStore
 
-HOST_ACTIONS = frozenset(("shutdown", "reboot"))
-BUTTON_DEFINITIONS = {
-    "shutdown": {"key": "safe_host_shutdown", "name": "Safe Host Shutdown", "icon": "mdi:power"},
-    "reboot": {"key": "safe_host_reboot", "name": "Safe Host Reboot", "icon": "mdi:restart"},
-}
+SAFE_SHUTDOWN_KEY = "safe_host_shutdown"
+SAFE_SHUTDOWN_NAME = "Safe Host Shutdown"
+SAFE_SHUTDOWN_ICON = "mdi:power"
 INVALID_SEGMENT_CHARS = re.compile(r"[^a-z0-9_]+")
-PI_RUNNING_PATTERN = re.compile(r"\bPI_RUNNING\s*=\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\b")
+PI_RUNNING_PATTERN = re.compile(
+    r"\A[ \t\r\n\v\f]*(?:PI_RUNNING[ \t]*=[ \t]*)?"
+    r"([+-]?(?:0[xX][0-9A-Fa-f]+|[0-9]+))[ \t\r\n\v\f]*\Z"
+)
+PI_RUNNING_READ_TIMEOUT_SECONDS = 2.0
 
 
 def sanitize_segment(value: str) -> str:
@@ -35,20 +41,24 @@ def sanitize_segment(value: str) -> str:
 
 
 def build_button_discovery_payload(
-    *, action: str, command_topic: str, device_name: str, device_identifier: str
+    *,
+    command_topic: str,
+    device_name: str,
+    device_identifier: str,
+    availability_topic: str,
 ) -> dict[str, Any]:
-    """Build MQTT discovery for one explicit safe host action button."""
-    if action not in BUTTON_DEFINITIONS:
-        raise ValueError(f"Unsupported button action: {action}")
+    """Build MQTT discovery for the safe host shutdown button."""
 
-    definition = BUTTON_DEFINITIONS[action]
     safe_identifier = sanitize_segment(device_identifier)
     return {
-        "name": definition["name"],
-        "unique_id": f"{safe_identifier}_{definition['key']}",
+        "name": SAFE_SHUTDOWN_NAME,
+        "unique_id": f"{safe_identifier}_{SAFE_SHUTDOWN_KEY}",
         "command_topic": command_topic,
         "payload_press": "PRESS",
-        "icon": definition["icon"],
+        "availability_topic": availability_topic,
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "icon": SAFE_SHUTDOWN_ICON,
         "device": {
             "name": device_name,
             "identifiers": [safe_identifier],
@@ -58,17 +68,36 @@ def build_button_discovery_payload(
     }
 
 
-def read_pi_running(cli_path: str, runner: Any = subprocess.run) -> int:
+def read_pi_running(
+    cli_path: str,
+    runner: Any = subprocess.run,
+    *,
+    deadline: float | None = None,
+    monotonic: Any = time.monotonic,
+) -> int:
     """Read the daemon-cleanup marker from the LiFePO4wered board."""
-    completed = runner([cli_path, "get", "PI_RUNNING"], capture_output=True, text=True, check=False)
+    timeout = PI_RUNNING_READ_TIMEOUT_SECONDS if deadline is None else deadline - monotonic()
+    if timeout <= 0:
+        raise RuntimeError("PI_RUNNING readback deadline expired")
+    try:
+        completed = runner(
+            [cli_path, "get", "PI_RUNNING"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("PI_RUNNING readback timed out") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or completed.stdout.strip() or f"exit code {completed.returncode}"
         raise RuntimeError(f"Unable to read PI_RUNNING: {detail}")
 
-    match = PI_RUNNING_PATTERN.search(completed.stdout)
+    match = PI_RUNNING_PATTERN.fullmatch(completed.stdout)
     if match is None:
         raise RuntimeError(f"Unexpected PI_RUNNING readback: {completed.stdout.strip()}")
-    return int(match.group(1), 0)
+    value = match.group(1)
+    return int(value, 16 if "0x" in value.lower() else 10)
 
 
 def daemon_is_running(daemon_pid: int) -> bool:
@@ -90,50 +119,15 @@ def terminate_daemon(daemon_pid: int) -> None:
         return
 
 
-def classify_host_action(message: dict[str, Any]) -> str | None:
-    """Return the host action requested by a Home Assistant call_service event."""
-    event = message.get("event", {})
-    if event.get("event_type") != "call_service":
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
         return None
 
-    data = event.get("data", {})
-    if data.get("domain") != "hassio":
-        return None
 
-    return {
-        "host_shutdown": "shutdown",
-        "host_reboot": "reboot",
-    }.get(data.get("service"))
-
-
-async def authenticate_and_subscribe(websocket: Any, supervisor_token: str) -> None:
-    """Authenticate to Core's WebSocket API and subscribe to service calls."""
-    auth_required = json.loads(await websocket.recv())
-    if auth_required.get("type") != "auth_required":
-        raise RuntimeError(f"Expected auth_required from Home Assistant Core, got {auth_required.get('type')!r}")
-
-    await websocket.send(json.dumps({"type": "auth", "access_token": supervisor_token}))
-    auth_result = json.loads(await websocket.recv())
-    if auth_result.get("type") != "auth_ok":
-        raise RuntimeError(f"Home Assistant Core authentication failed: {auth_result.get('message', 'unknown error')}")
-
-    await websocket.send(json.dumps({"id": 1, "type": "subscribe_events", "event_type": "call_service"}))
-    subscription_result = json.loads(await websocket.recv())
-    if (
-        subscription_result.get("type") != "result"
-        or subscription_result.get("id") != 1
-        or not subscription_result.get("success")
-    ):
-        raise RuntimeError(f"Unable to subscribe to Home Assistant Core events: {subscription_result}")
-
-
-def request_supervisor_host_action(action: str, supervisor_token: str, opener: Any = urlopen) -> None:
-    """Request a verified HA OS host action through Supervisor's add-on API."""
-    if action not in HOST_ACTIONS:
-        raise ValueError(f"Unsupported host action: {action}")
-
+def request_supervisor_shutdown(supervisor_token: str, opener: Any = urlopen) -> str:
+    """Request host shutdown and classify what its HTTP outcome proves."""
     request = Request(
-        f"http://supervisor/host/{action}",
+        "http://supervisor/host/shutdown",
         data=b"{}",
         headers={
             "Authorization": f"Bearer {supervisor_token}",
@@ -141,42 +135,90 @@ def request_supervisor_host_action(action: str, supervisor_token: str, opener: A
         },
         method="POST",
     )
-    with opener(request, timeout=10) as response:
-        status = response.getcode()
-    if not 200 <= status < 300:
-        raise RuntimeError(f"Supervisor host {action} request failed with HTTP {status}")
+    try:
+        open_request = build_opener(_NoRedirectHandler()).open if opener is urlopen else opener
+        with open_request(request, timeout=2) as response:
+            status = response.getcode()
+            body = response.read()
+    except HTTPError as error:
+        status = error.code
+        try:
+            body = error.read()
+        except Exception:
+            body = b""
+    except Exception:
+        return "ambiguous"
+
+    if not isinstance(status, int):
+        return "ambiguous"
+    if 200 <= status < 300:
+        return "accepted_unconfirmed"
+    if status == 400:
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            payload = None
+        if (
+            isinstance(payload, dict)
+            and payload.get("result") == "error"
+            and payload.get("message") == SHUTDOWN_NOT_READY_MESSAGE
+        ):
+            return "teardown_confirmed"
+    if 400 <= status < 500 and status != 408:
+        return "rejected"
+    return "ambiguous"
 
 
-def build_button_command_topics(topic_prefix: str, device_identifier: str) -> dict[str, str]:
-    """Return the live MQTT command topic for each safe host action."""
+def build_shutdown_command_topic(topic_prefix: str, device_identifier: str) -> str:
+    """Return the live MQTT command topic for safe host shutdown."""
     topic_root = topic_prefix.strip("/") or "lifepo4wered"
     safe_identifier = sanitize_segment(device_identifier)
-    return {
-        action: f"{topic_root}/{safe_identifier}/{definition['key']}/command"
-        for action, definition in BUTTON_DEFINITIONS.items()
-    }
+    return f"{topic_root}/{safe_identifier}/{SAFE_SHUTDOWN_KEY}/command"
+
+
+def build_lifecycle_availability_topic(topic_prefix: str, device_identifier: str) -> str:
+    """Return the controller-owned availability topic for safe buttons."""
+    topic_root = topic_prefix.strip("/") or "lifepo4wered"
+    return f"{topic_root}/{sanitize_segment(device_identifier)}/lifecycle/availability"
 
 
 def publish_button_discovery(
     mqtt_client: Any,
     discovery_prefix: str,
-    command_topics: dict[str, str],
+    shutdown_command_topic: str,
     device_name: str,
     device_identifier: str,
-) -> None:
-    """Publish retained MQTT discovery config for both explicit safe actions."""
+    availability_topic: str,
+) -> list[Any]:
+    """Publish retained MQTT discovery for shutdown and tombstone legacy reboot."""
     discovery_root = discovery_prefix.strip("/") or "homeassistant"
     safe_identifier = sanitize_segment(device_identifier)
-    for action, definition in BUTTON_DEFINITIONS.items():
-        payload = build_button_discovery_payload(
-            action=action,
-            command_topic=command_topics[action],
-            device_name=device_name,
-            device_identifier=safe_identifier,
+    payload = build_button_discovery_payload(
+        command_topic=shutdown_command_topic,
+        device_name=device_name,
+        device_identifier=safe_identifier,
+        availability_topic=availability_topic,
+    )
+    payload["retain"] = False
+    publications = [
+        mqtt_client.publish(
+            f"{discovery_root}/button/{safe_identifier}_{SAFE_SHUTDOWN_KEY}/config",
+            json.dumps(payload, separators=(",", ":")),
+            qos=1,
+            retain=True,
         )
-        payload["retain"] = False
-        discovery_topic = f"{discovery_root}/button/{safe_identifier}_{definition['key']}/config"
-        mqtt_client.publish(discovery_topic, json.dumps(payload, separators=(",", ":")), retain=True)
+    ]
+    # Safe Host Reboot is no longer advertised, but retain an empty config so
+    # Home Assistant removes the discovery entity left by earlier add-on versions.
+    publications.append(
+        mqtt_client.publish(
+            f"{discovery_root}/button/{safe_identifier}_safe_host_reboot/config",
+            "",
+            qos=1,
+            retain=True,
+        )
+    )
+    return publications
 
 
 class LifecycleController:
@@ -190,8 +232,10 @@ class LifecycleController:
         daemon_is_running: Any,
         read_pi_running: Any,
         request_host_action: Any,
-        request_addon_restart: Any = lambda: None,
-        command_topics: dict[str, str] | None = None,
+        request_recovery: Any = lambda _mode: None,
+        request_stop: Any = lambda: None,
+        write_transition: Any = lambda _phase: None,
+        shutdown_command_topic: str = "",
         transition_timeout_seconds: float = 20,
     ) -> None:
         self.daemon_pid = daemon_pid
@@ -199,92 +243,139 @@ class LifecycleController:
         self._daemon_is_running = daemon_is_running
         self._read_pi_running = read_pi_running
         self._request_host_action = request_host_action
-        self._request_addon_restart = request_addon_restart
-        self._command_topics = command_topics or {}
+        self._request_recovery = request_recovery
+        self._request_stop = request_stop
+        self._write_transition = write_transition
+        self._shutdown_command_topic = shutdown_command_topic
         self._transition_timeout_seconds = transition_timeout_seconds
         self._daemon_stop_requested = False
         self._daemon_transition_verified = False
-        self._completed_action: str | None = None
+        self._shutdown_completed = False
         self._host_request_attempted = False
-        self._unrequested_exit_state: str | None = None
+        self._recovery_pending = False
+        self.last_transition_outcome = "not_started"
         self._transition_lock = threading.Lock()
 
+    def _record_phase(self, phase: str, *, recovery_mode: str = "definitive") -> bool:
+        try:
+            self._write_transition(phase)
+            return True
+        except Exception as error:
+            logging.error("Unable to persist lifecycle phase %s: %s", phase, error)
+            self.last_transition_outcome = "marker_write_failed"
+            self._latch_recovery(recovery_mode, record_marker=False)
+            return False
+
+    def _latch_recovery(self, mode: str, *, record_marker: bool = True) -> None:
+        if self._recovery_pending:
+            return
+        self._recovery_pending = True
+        if record_marker:
+            try:
+                self._write_transition("recovery_required")
+            except Exception as error:
+                logging.error("Unable to persist recovery-required phase: %s", error)
+        self._request_recovery(mode)
+
     def _gracefully_stop_daemon(self) -> bool:
+        deadline = time.monotonic() + self._transition_timeout_seconds
         if self._daemon_transition_verified:
             return True
 
         if not self._daemon_stop_requested:
+            if not self._record_phase("daemon_stop_requested"):
+                return False
             self._daemon_stop_requested = True
-            self._terminate_daemon()
+            try:
+                self._terminate_daemon()
+            except Exception as error:
+                logging.error("Unable to send SIGTERM to LiFePO4wered daemon: %s", error)
+                self.last_transition_outcome = "sigterm_dispatch_failed"
+                self._latch_recovery("definitive")
+                return False
 
-        deadline = time.monotonic() + self._transition_timeout_seconds
-        while self._daemon_is_running():
+        while True:
+            try:
+                running = self._daemon_is_running()
+            except Exception as error:
+                logging.error("Unable to check LiFePO4wered daemon state: %s", error)
+                self.last_transition_outcome = "process_check_failed"
+                self._latch_recovery("definitive")
+                return False
+            if not running:
+                break
             if time.monotonic() >= deadline:
                 logging.error("LiFePO4wered daemon did not exit after SIGTERM")
+                self.last_transition_outcome = "termination_timeout"
+                self._latch_recovery("definitive")
                 return False
             time.sleep(0.1)
 
+        if not self._record_phase("daemon_stopped"):
+            return False
+
         try:
-            pi_running = self._read_pi_running()
+            pi_running = self._read_pi_running(deadline)
         except Exception as error:
             logging.error("Unable to verify PI_RUNNING after daemon exit: %s", error)
+            self.last_transition_outcome = "readback_failed"
+            self._latch_recovery("definitive")
             return False
 
         if pi_running != 0:
             logging.error("Refusing host action because PI_RUNNING readback is %r, expected 0", pi_running)
+            self.last_transition_outcome = "pi_running_nonzero"
+            self._latch_recovery("definitive")
             return False
 
+        if not self._record_phase("pi_zero_verified"):
+            return False
         self._daemon_transition_verified = True
+        self.last_transition_outcome = "verified"
         return True
 
-    def handle_safe_action(self, action: str) -> bool:
-        """Process an MQTT safe-action request exactly once per controller run."""
+    def handle_safe_shutdown(self) -> bool:
+        """Process an MQTT safe-shutdown request exactly once per controller run."""
         with self._transition_lock:
-            return self._handle_safe_action(action)
+            return self._handle_safe_shutdown()
 
-    def _handle_safe_action(self, action: str) -> bool:
-        if action not in HOST_ACTIONS:
-            logging.warning("Ignoring unknown safe host action: %s", action)
+    def _handle_safe_shutdown(self) -> bool:
+        if self._recovery_pending:
             return False
 
-        if self._completed_action is not None:
-            return action == self._completed_action
+        if self._shutdown_completed:
+            return True
 
         if not self._gracefully_stop_daemon():
             return False
 
         if self._host_request_attempted:
             return False
+        if not self._record_phase("host_request_inflight", recovery_mode="watchdog"):
+            return False
         self._host_request_attempted = True
         try:
-            self._request_host_action(action)
+            outcome = self._request_host_action()
         except Exception as error:
-            logging.error("Supervisor host %s request failed: %s", action, error)
-            self._host_request_attempted = False
-            self._request_addon_restart()
+            logging.error("Supervisor host shutdown request failed: %s", error)
+            outcome = "ambiguous"
+
+        if outcome is None:
+            outcome = "accepted_unconfirmed"
+        if outcome == "teardown_confirmed":
+            if not self._record_phase("teardown_confirmed", recovery_mode="watchdog"):
+                return False
+            self._shutdown_completed = True
+            self._request_stop()
+            return True
+        if outcome == "rejected":
+            self._latch_recovery("definitive")
             return False
-
-        self._completed_action = action
-        return True
-
-    def handle_native_action(self, action: str) -> bool:
-        """Handle an already-requested HA OS host action without repeating it."""
-        with self._transition_lock:
-            return self._handle_native_action(action)
-
-    def _handle_native_action(self, action: str) -> bool:
-        if action not in HOST_ACTIONS:
-            logging.warning("Ignoring unknown native host action: %s", action)
+        phase = "host_accepted_unconfirmed" if outcome == "accepted_unconfirmed" else "host_outcome_ambiguous"
+        if not self._record_phase(phase, recovery_mode="watchdog"):
             return False
-
-        if self._completed_action is not None:
-            return action == self._completed_action
-
-        if not self._gracefully_stop_daemon():
-            return False
-
-        self._completed_action = action
-        return True
+        self._latch_recovery("watchdog", record_marker=False)
+        return False
 
     def handle_mqtt_command(self, topic: str, payload: bytes, retained: bool) -> bool:
         """Accept only live MQTT button presses on known safe-action topics."""
@@ -301,100 +392,20 @@ class LifecycleController:
             logging.warning("Ignoring invalid lifecycle command on %s", topic)
             return False
 
-        for action, command_topic in self._command_topics.items():
-            if topic == command_topic:
-                return self.handle_safe_action(action)
+        if topic == self._shutdown_command_topic:
+            return self.handle_safe_shutdown()
 
         logging.warning("Ignoring lifecycle command on unknown topic %s", topic)
         return False
-
-    def check_for_unrequested_daemon_exit(self) -> str | None:
-        """Classify a daemon exit that this controller did not initiate."""
-        if self._daemon_stop_requested or self._daemon_is_running():
-            return None
-        if self._unrequested_exit_state is not None:
-            return self._unrequested_exit_state
-
-        try:
-            pi_running = self._read_pi_running()
-        except Exception as error:
-            logging.error("LiFePO4wered daemon exited and PI_RUNNING could not be read: %s", error)
-            self._unrequested_exit_state = "daemon_failure"
-            return self._unrequested_exit_state
-
-        if pi_running == 0:
-            self._unrequested_exit_state = "ups_requested_shutdown"
-            logging.warning("LiFePO4wered daemon exited with PI_RUNNING=0; UPS-requested shutdown recorded")
-        else:
-            self._unrequested_exit_state = "daemon_failure"
-            logging.error("LiFePO4wered daemon exited unexpectedly with PI_RUNNING=%r", pi_running)
-        return self._unrequested_exit_state
-
-
-async def observe_core_events(controller: LifecycleController, supervisor_token: str, stop_event: threading.Event) -> None:
-    """Watch Core service calls and classify only explicit HA OS host actions."""
-    try:
-        import websockets
-    except ImportError as error:  # pragma: no cover - covered by image package contract.
-        logging.error("Unable to import websocket client dependency: %s", error)
-        return
-
-    while not stop_event.is_set():
-        try:
-            async with websockets.connect("ws://supervisor/core/websocket", open_timeout=10) as websocket:
-                await authenticate_and_subscribe(websocket, supervisor_token)
-                logging.info("Subscribed to Home Assistant Core host-action events")
-                while not stop_event.is_set():
-                    try:
-                        message = json.loads(await asyncio.wait_for(websocket.recv(), timeout=1))
-                    except TimeoutError:
-                        continue
-                    except json.JSONDecodeError as error:
-                        logging.warning("Ignoring invalid Home Assistant Core event payload: %s", error)
-                        continue
-
-                    action = classify_host_action(message)
-                    if action is not None:
-                        logging.info("Observed native HA OS host %s request", action)
-                        await asyncio.to_thread(controller.handle_native_action, action)
-        except Exception as error:  # pragma: no cover - depends on Supervisor/Core availability.
-            if not stop_event.is_set():
-                logging.warning("Home Assistant Core lifecycle observer disconnected: %s", error)
-
-        for _ in range(5):
-            if stop_event.is_set():
-                return
-            await asyncio.sleep(1)
-
-
-async def monitor_daemon(controller: LifecycleController, stop_event: threading.Event) -> None:
-    """Record daemon exits not requested by a recognized safe transition."""
-    while not stop_event.is_set():
-        await asyncio.to_thread(controller.check_for_unrequested_daemon_exit)
-        await asyncio.sleep(1)
-
-
-async def run_controller(controller: LifecycleController, supervisor_token: str, stop_event: threading.Event) -> None:
-    """Run Core observation and daemon monitoring until the add-on stops us."""
-    tasks = [
-        asyncio.create_task(observe_core_events(controller, supervisor_token, stop_event)),
-        asyncio.create_task(monitor_daemon(controller, stop_event)),
-    ]
-    try:
-        while not stop_event.is_set():
-            await asyncio.sleep(0.2)
-    finally:
-        for task in tasks:
-            task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.gather(*tasks)
-
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     """Parse lifecycle-controller options supplied by the add-on launcher."""
     parser = argparse.ArgumentParser(description="Safely coordinate LiFePO4wered host lifecycle actions")
     parser.add_argument("--daemon-pid", required=True, type=int)
     parser.add_argument("--cli-path", default="/usr/local/bin/lifepo4wered-cli")
+    parser.add_argument("--runtime-nonce", required=True)
+    parser.add_argument("--controller-generation", required=True, type=int)
+    parser.add_argument("--transition-marker", required=True)
     parser.add_argument("--mqtt-host", required=True)
     parser.add_argument("--mqtt-port", required=True, type=int)
     parser.add_argument("--mqtt-username", default="")
@@ -408,8 +419,221 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def configure_mqtt_client(args: argparse.Namespace, controller: LifecycleController, command_topics: dict[str, str]) -> Any:
-    """Connect the controller to MQTT and register the two safe-action buttons."""
+class LifecycleMqttSession:
+    """Drive button availability without blocking Paho's callback thread."""
+
+    def __init__(
+        self,
+        *,
+        client: Any,
+        controller: LifecycleController,
+        shutdown_command_topic: str,
+        discovery_prefix: str,
+        topic_prefix: str,
+        device_name: str,
+        device_identifier: str,
+    ) -> None:
+        self.client = client
+        self.controller = controller
+        self.shutdown_command_topic = shutdown_command_topic
+        self.discovery_prefix = discovery_prefix
+        self.device_name = device_name
+        self.device_identifier = device_identifier
+        self.availability_topic = build_lifecycle_availability_topic(topic_prefix, device_identifier)
+        self._closing = threading.Event()
+        self._state_lock = threading.Lock()
+        self._command_gate = threading.Lock()
+        self._command_queue: queue.Queue[tuple[int, str, bytes, bool] | None] = queue.Queue()
+        self._command_worker = threading.Thread(target=self._run_commands, daemon=True)
+        self._connection_id = 0
+        self._mid_actions: dict[int, tuple[int, str]] = {}
+        self._subscription_mid: tuple[int, int] | None = None
+        self._closed = False
+
+        client.on_connect = self._on_connect
+        client.on_disconnect = self._on_disconnect
+        client.on_publish = self._on_publish
+        client.on_subscribe = self._on_subscribe
+        client.on_message = self._on_message
+        client.will_set(self.availability_topic, "offline", qos=1, retain=True)
+
+    @staticmethod
+    def _result_code_value(result_code: Any) -> int:
+        try:
+            return int(result_code)
+        except (TypeError, ValueError):
+            return int(getattr(result_code, "value", -1))
+
+    def start(self, host: str, port: int) -> None:
+        self._command_worker.start()
+        self.client.connect(host, port, keepalive=60)
+        self.client.loop_start()
+
+    def _run_commands(self) -> None:
+        while True:
+            command = self._command_queue.get()
+            if command is None:
+                return
+            connection_id, topic, payload, retained = command
+            with self._command_gate:
+                if self._closing.is_set():
+                    continue
+                with self._state_lock:
+                    if connection_id != self._connection_id:
+                        continue
+                if self.controller.handle_mqtt_command(topic, payload, retained):
+                    logging.info("Accepted safe lifecycle command on %s", topic)
+
+    def _on_connect(
+        self,
+        client: Any,
+        _userdata: Any,
+        _flags: Any,
+        result_code: Any,
+        _properties: Any = None,
+    ) -> None:
+        if self._closing.is_set() or self._result_code_value(result_code) != 0:
+            return
+        with self._state_lock:
+            self._connection_id += 1
+            connection_id = self._connection_id
+            self._subscription_mid = None
+            info = client.publish(self.availability_topic, "offline", qos=1, retain=True)
+            self._mid_actions[info.mid] = (connection_id, "offline")
+
+    def _on_disconnect(
+        self,
+        _client: Any,
+        _userdata: Any,
+        _result_code: Any,
+        _properties: Any = None,
+    ) -> None:
+        with self._state_lock:
+            self._connection_id += 1
+            self._subscription_mid = None
+
+    def _on_publish(
+        self,
+        client: Any,
+        _userdata: Any,
+        mid: int,
+        _reason_code: Any = None,
+        _properties: Any = None,
+    ) -> None:
+        if self._closing.is_set():
+            return
+        with self._state_lock:
+            action = self._mid_actions.pop(mid, None)
+            if action is None or action[0] != self._connection_id:
+                return
+            connection_id, kind = action
+            if kind == "offline":
+                infos = publish_button_discovery(
+                    client,
+                    self.discovery_prefix,
+                    self.shutdown_command_topic,
+                    self.device_name,
+                    self.device_identifier,
+                    self.availability_topic,
+                )
+                for info in infos:
+                    self._mid_actions[info.mid] = (connection_id, "discovery")
+                return
+            if kind != "discovery":
+                return
+            pending_discovery = any(
+                item_connection == connection_id and item_kind == "discovery"
+                for item_connection, item_kind in self._mid_actions.values()
+            )
+            if pending_discovery:
+                return
+            _result, subscription_mid = client.subscribe([(self.shutdown_command_topic, 1)])
+            self._subscription_mid = (connection_id, subscription_mid)
+
+    def _on_subscribe(
+        self,
+        client: Any,
+        _userdata: Any,
+        mid: int,
+        _granted_qos: Any,
+        _properties: Any = None,
+    ) -> None:
+        if self._closing.is_set():
+            return
+        with self._state_lock:
+            if self._subscription_mid != (self._connection_id, mid):
+                return
+            self._subscription_mid = None
+            granted = list(_granted_qos or [])
+            if len(granted) != 1 or any(
+                bool(getattr(value, "is_failure", False))
+                or self._result_code_value(value) >= 128
+                for value in granted
+            ):
+                logging.error("MQTT lifecycle command subscription was rejected")
+                return
+            if self._closing.is_set():
+                return
+            client.publish(self.availability_topic, "online", qos=0, retain=True)
+
+    def _on_message(self, _client: Any, _userdata: Any, message: Any) -> None:
+        if self._closing.is_set():
+            return
+        with self._state_lock:
+            connection_id = self._connection_id
+        self._command_queue.put(
+            (connection_id, message.topic, message.payload, bool(message.retain))
+        )
+
+    def begin_closing(self) -> None:
+        with self._command_gate:
+            with self._state_lock:
+                self._closing.set()
+        self._command_queue.put(None)
+
+    def _hard_close_socket(self) -> None:
+        try:
+            mqtt_socket = self.client.socket()
+        except Exception:
+            mqtt_socket = None
+        if mqtt_socket is not None:
+            with contextlib.suppress(OSError):
+                mqtt_socket.shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
+                mqtt_socket.close()
+            return
+        close_socket = getattr(self.client, "_sock_close", None)
+        if callable(close_socket):
+            with contextlib.suppress(Exception):
+                close_socket()
+
+    def close(self) -> bool:
+        """Publish offline synchronously; hard-close if delivery is unconfirmed."""
+        if self._closed:
+            return True
+        self._closed = True
+        self.begin_closing()
+        published = False
+        try:
+            info = self.client.publish(self.availability_topic, "offline", qos=1, retain=True)
+            info.wait_for_publish(timeout=5)
+            published = bool(info.is_published())
+        except Exception as error:
+            logging.error("Unable to confirm lifecycle offline publication: %s", error)
+        try:
+            if published:
+                self.client.disconnect()
+            else:
+                self._hard_close_socket()
+        finally:
+            self.client.loop_stop()
+        return published
+
+
+def configure_mqtt_client(
+    args: argparse.Namespace, controller: LifecycleController, shutdown_command_topic: str
+) -> LifecycleMqttSession:
+    """Connect the controller to MQTT and register the safe-shutdown flow."""
     try:
         import paho.mqtt.client as mqtt
     except ImportError as error:  # pragma: no cover - covered by existing image dependency.
@@ -422,27 +646,17 @@ def configure_mqtt_client(args: argparse.Namespace, controller: LifecycleControl
     if args.mqtt_tls:
         mqtt_client.tls_set()
 
-    def on_message(_client: Any, _userdata: Any, message: Any) -> None:
-        if controller.handle_mqtt_command(message.topic, message.payload, bool(message.retain)):
-            logging.info("Accepted safe lifecycle command on %s", message.topic)
-
-    def on_connect(client: Any, _userdata: Any, _flags: Any, result_code: int) -> None:
-        if result_code == 0:
-            for command_topic in command_topics.values():
-                client.subscribe(command_topic)
-
-    mqtt_client.on_connect = on_connect
-    mqtt_client.on_message = on_message
-    mqtt_client.connect(args.mqtt_host, args.mqtt_port, keepalive=60)
-    mqtt_client.loop_start()
-    publish_button_discovery(
-        mqtt_client,
-        args.discovery_prefix,
-        command_topics,
-        args.device_name,
-        args.device_identifier,
+    session = LifecycleMqttSession(
+        client=mqtt_client,
+        controller=controller,
+        shutdown_command_topic=shutdown_command_topic,
+        discovery_prefix=args.discovery_prefix,
+        topic_prefix=args.topic_prefix,
+        device_name=args.device_name,
+        device_identifier=args.device_identifier,
     )
-    return mqtt_client
+    session.start(args.mqtt_host, args.mqtt_port)
+    return session
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -458,43 +672,59 @@ def main(argv: list[str] | None = None) -> int:
         logging.error("SUPERVISOR_TOKEN is required for safe HA OS lifecycle actions")
         return 2
 
-    command_topics = build_button_command_topics(args.topic_prefix, args.device_identifier)
+    shutdown_command_topic = build_shutdown_command_topic(args.topic_prefix, args.device_identifier)
     stop_event = threading.Event()
-    restart_requested = threading.Event()
+    recovery_requested: list[str] = []
+    mqtt_session: LifecycleMqttSession | None = None
+    marker_store = TransitionMarkerStore(
+        path=args.transition_marker,
+        runtime_nonce=args.runtime_nonce,
+        daemon_pid=args.daemon_pid,
+        controller_generation=args.controller_generation,
+    )
 
-    def request_addon_restart() -> None:
-        restart_requested.set()
+    def request_recovery(mode: str) -> None:
+        if not recovery_requested:
+            recovery_requested.append(mode)
         stop_event.set()
 
     controller = LifecycleController(
         daemon_pid=args.daemon_pid,
         terminate_daemon=lambda: terminate_daemon(args.daemon_pid),
         daemon_is_running=lambda: daemon_is_running(args.daemon_pid),
-        read_pi_running=lambda: read_pi_running(args.cli_path),
-        request_host_action=lambda action: request_supervisor_host_action(action, supervisor_token),
-        request_addon_restart=request_addon_restart,
-        command_topics=command_topics,
+        read_pi_running=lambda deadline: read_pi_running(args.cli_path, deadline=deadline),
+        request_host_action=lambda: request_supervisor_shutdown(supervisor_token),
+        request_recovery=request_recovery,
+        request_stop=stop_event.set,
+        write_transition=marker_store.write,
+        shutdown_command_topic=shutdown_command_topic,
     )
 
     def request_stop(_signum: int, _frame: Any) -> None:
+        if mqtt_session is not None:
+            mqtt_session.begin_closing()
         stop_event.set()
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
 
-    mqtt_client = None
+    exit_status = 0
     try:
-        mqtt_client = configure_mqtt_client(args, controller, command_topics)
-        asyncio.run(run_controller(controller, supervisor_token, stop_event))
+        mqtt_session = configure_mqtt_client(args, controller, shutdown_command_topic)
+        stop_event.wait()
     except Exception as error:  # pragma: no cover - integration path.
         logging.error("Lifecycle controller stopped: %s", error)
-        return 1
+        exit_status = 1
     finally:
-        if mqtt_client is not None:
-            mqtt_client.loop_stop()
-            mqtt_client.disconnect()
+        if mqtt_session is not None:
+            try:
+                mqtt_session.close()
+            except Exception as error:
+                logging.error("Lifecycle MQTT cleanup failed: %s", error)
 
-    return 1 if restart_requested.is_set() else 0
+    if recovery_requested:
+        return 75 if recovery_requested[0] == "definitive" else 76
+    return exit_status
 
 
 if __name__ == "__main__":

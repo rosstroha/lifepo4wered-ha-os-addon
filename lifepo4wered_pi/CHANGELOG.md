@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.5
+
+- Parse scalar and labeled `PI_RUNNING` values strictly, including signed decimal and hexadecimal output.
+- Replace Core service-call observation with authoritative, deadline-bounded systemd and Supervisor teardown confirmation.
+- Add crash-safe transition markers and in-process daemon/controller recovery with bounded watchdogs and retry backoff.
+- Recover from every failed post-`SIGTERM` verification path without issuing an unverified host request.
+- Remove Safe Host Reboot because `PI_RUNNING` can change asynchronously between a userspace read and host request; only Safe Host Shutdown is published and accepted.
+- Enforce absolute controller-phase deadlines after an expected daemon exit so a live but hung controller cannot leave `PI_RUNNING=0` indefinitely.
+- Force-stop the daemon for action-unclassified host teardown, preserving `PI_RUNNING` through ordinary HA OS reboots.
+- Restart failed MQTT lifecycle and telemetry workers with capped backoff while a verified power-management daemon continues running.
+- Publish lifecycle-specific retained button availability through an acknowledged offline, discovery, subscribe, and online sequence.
+- Preserve lifecycle recovery exit attribution and child failures through orderly MQTT cleanup.
+- Pin the Home Assistant base-image manifest and LiFePO4wered/Pi source revision; lock the full architecture-specific APK artifact closure with SHA-256 hashes, install only verified local artifacts, and compare each CI-built image's complete package manifest with a checked-in expectation.
+- Limit declared architectures to the pinned base image's `aarch64` and `amd64` manifests, and build each declared platform in CI.
+
 ## 0.2.4
 
 - Route UPS-initiated daemon shutdown requests to the authenticated Supervisor `POST /host/shutdown` API instead of the add-on container's `/sbin/init`.

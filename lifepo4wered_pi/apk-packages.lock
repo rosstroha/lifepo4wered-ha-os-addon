@@ -1,0 +1,199 @@
+# Exact APK artifact closure for the pinned Home Assistant base image on Alpine 3.24.
+# Fields: apk-architecture install-stage repository artifact-filename sha256.
+# `runtime` artifacts are installed in the final image; `build` artifacts are used only
+# to compile the pinned LiFePO4wered/Pi revision. The pinned base digest supplies the
+# remaining packages; apk-packages.<architecture>.manifest records the final package set.
+# Alpine's public repository is an availability boundary, not an immutable snapshot: a
+# removed or replaced artifact fails this hash check and requires a reviewed lock refresh.
+x86_64 runtime main curl-8.21.0-r0.apk 3d167cf6fe2fe2cdf6ef072d2b8ea1f8e909fc654ec119ed7d7c0e462ec81267
+x86_64 runtime main dbus-1.16.2-r2.apk 37edd2a31bf599bda68cf223e8f2353b1713dbf5f770fc39399d654a69688a51
+x86_64 runtime main dbus-libs-1.16.2-r2.apk 105f6ba17454c587ca9345f9deb348012d1950588a22da42120c954d396c99b6
+x86_64 runtime main gdbm-1.26-r0.apk 3278ccba30b241168ca4ab93c919be805411b918fdc062f06d3684d12dc33ae3
+x86_64 runtime main libbz2-1.0.8-r6.apk 2737e2b23ed08d4911ee62cd0163b5f4bf0379cacf4dc35b23a00209584c98fd
+x86_64 runtime main libexpat-2.8.3-r0.apk 690c38d151f0829d3ffabca8b3d0b0bb7a3987f5ea9e5a1f357a04aa6cf12d63
+x86_64 runtime main libffi-3.5.2-r1.apk 6da1a19313a40c56cac756fb11e2c4d5267831e1c22fc8323f24c943c94da6e0
+x86_64 runtime main libpanelw-6.6_p20260516-r0.apk 057be8b1b788580f4cb72c382a6dcc03467d15bd69700f32192bd709e7a57a12
+x86_64 runtime main mpdecimal-4.0.1-r0.apk 1278f374bbc8b4aad674244458cca5fc63e0780a921138eef400d5db64381a31
+x86_64 runtime community py3-paho-mqtt-1.6.1-r4.apk 2e165bae05973eaf4101cdb4a00f7ea923a95df5391d8b51428c7df7bbf1a772
+x86_64 runtime main python3-3.14.7-r1.apk 8b7e0ce40ab6f0955138e791caf3e16c8b4616befde61c840137cc1a16770985
+x86_64 runtime main sqlite-libs-3.53.4-r0.apk a8a216e53d22faa3f04d2e3650c1991af66f8d0b42fadff5afcdb9afb60b19e5
+x86_64 build main binutils-2.45.1-r1.apk 15682887459d216585feb438bbfb7ec63e1f33e77c453f44637d2d9d8c35977d
+x86_64 build main build-base-0.5-r4.apk 3ac72e74e96150995e8d797b6c33fc3b46d69e3667c47bd0ff25ce89f9fc4eaf
+x86_64 build main file-5.47-r2.apk 4681c153c509aec126e2b9ea2c959730309b24a792d49fc8cc26fa5fa87e8fdd
+x86_64 build main fortify-headers-3.0.1-r2.apk 5ffaebd9f141ac3e3fa0cc99f798f64b4c0aa16fb06a7a77e68f63f350fe23aa
+x86_64 build main g++-15.2.0-r5.apk 35c39e8d3667d8603fe209dbafe67681c64b1cda66bf9c836bfb4d05b19a71fd
+x86_64 build main gcc-15.2.0-r5.apk d1d482472ed91240731c60dbae8176bc1e32e1dfb694856da6759f6d32716325
+x86_64 build main git-2.54.0-r0.apk 5a2c6782774d2e891fc2fc3fdc50c3c2743b8eb2dc7cda69b6b723af2eedcf78
+x86_64 build main gmp-6.3.0-r4.apk 85323ef5bce8ff234736dc2d6592ea37aebdc6348a531e27430bdfe38364d256
+x86_64 build main isl25-0.25-r2.apk 562af1786765dd0b2fa3aeac606e3b10b8e6f0d254f353830293959d348f2fb2
+x86_64 build main jansson-2.15.0-r0.apk 7681b41486e1f2b2efce11875c839533464ae8857d30fc49130f0039c6585fdb
+x86_64 build main libatomic-15.2.0-r5.apk c5ec550c73dd7b4e81e206fdff3cf4c46b0ae1b29fec1db5cd4e12d88416abbf
+x86_64 build main libgcc-static-15.2.0-r5.apk 563244a562f5c48b921f7f0b4a571e373cfcba65175fe2d4f752c5f975738bcd
+x86_64 build main libgomp-15.2.0-r5.apk e7204aad00e31d544e0a34eac5a7eb7d3586d2b7b22afd6e5907189c4e0337cc
+x86_64 build main libmagic-5.47-r2.apk 1820acd299025619a848b19ac98c7996fd92c06965255898800b6a790a8b03a2
+x86_64 build main libstdc++-dev-15.2.0-r5.apk 62ce308cdbf127dcac6eee1520a4ffec8dc98b30974653908842fe4cc7d90b43
+x86_64 build main linux-headers-7.0.0-r1.apk c4535f3f0dc6fd4d80efa7ff2a7a72a2d3f8dae31e2587c0785cc3243889cdf2
+x86_64 build main make-4.4.1-r4.apk a916626a876f64c6b6fb32a6bf0fa93351d09fae0aa7684135642390da647e60
+x86_64 build main mpc1-1.3.1-r1.apk c2247438e163f1c11646428f07576ceb3cf3167f9a9a5c6526021f778d77adb6
+x86_64 build main mpfr4-4.2.2-r0.apk 93620a803d416e8c05150fb14413796df14ea370322dff6bd106455deab15646
+x86_64 build main musl-dev-1.2.6-r2.apk 6831e8b9e4821dae2c9121f0641f81e543f4ac27c03144c4876980ee84e6988f
+x86_64 build main patch-2.8-r0.apk 723c061ea3e2c3e61b457f8f614f0b87724aeae37564ba4c1bdd41c722118187
+x86_64 build main pcre2-10.47-r1.apk e2be27046bc933ff6716e5c6e08e301fc0cc3ddb28db1db5510057846238f276
+aarch64 runtime main curl-8.21.0-r0.apk 8304143bc6100db3e93199072c2c90f3cabcbdfeee805bcc1d53742dde97d6aa
+aarch64 runtime main dbus-1.16.2-r2.apk b98536633c8e7529895760a2062ead47d6f2c88bff077e49846c75559bc0ba27
+aarch64 runtime main dbus-libs-1.16.2-r2.apk b09b297d622377f870da5f162563b2bb4926dda17dfb2c7b1c84c37b05e8e295
+aarch64 runtime main gdbm-1.26-r0.apk bad50eb26533e2f58e014fbcd3c1744f2fdb79954af6e3c188ccd059251c7790
+aarch64 runtime main libbz2-1.0.8-r6.apk 28cb76bb6d11d2a55c3061b5fcb2ab84996412a248b2c9fe52bb710d0a2a84e7
+aarch64 runtime main libexpat-2.8.3-r0.apk 22b636ba70503226bbea0ab8354aea4f227f574b6a60475c0ccba765807a5046
+aarch64 runtime main libffi-3.5.2-r1.apk 9a67280b0c7c62db658c2d4d32ed1199903bef859c32dd4245e1a7e35c89ab4b
+aarch64 runtime main libpanelw-6.6_p20260516-r0.apk a6912c654c821db4f8a801321709205bd482b0e515b862f2d02045e21b73d97d
+aarch64 runtime main mpdecimal-4.0.1-r0.apk 358959600f99f58deee30ca9089c7f6f0f1bd73cc0021e321a7dbf6f735935c6
+aarch64 runtime community py3-paho-mqtt-1.6.1-r4.apk 60b1808395cb37d2f88ae52f721f4176a23d7d2c8d81c5329d17b9504c807ec5
+aarch64 runtime main python3-3.14.7-r1.apk 78a3ca29b9443ab19d3092e71f485b185badb3aea9165e59d54c257dccc98a27
+aarch64 runtime main sqlite-libs-3.53.4-r0.apk b39d8d73c1208838a436f2d481ba605b52a095f8d6ff781556eafc81cd1a13e9
+aarch64 build main binutils-2.45.1-r1.apk bac4a00e73296dfebf5f587c2b304b7d110e7de658cd2b05491f87c2b228420c
+aarch64 build main build-base-0.5-r4.apk c7ca776b4dc4044d34a9f089d4c78ac787fbc937485f7680d43b6edf4c22b386
+aarch64 build main file-5.47-r2.apk fb1ccc520c2e80cb1d3b739500826cedf4b35b8a43ff78aa683c6f6bd48dd3e5
+aarch64 build main fortify-headers-3.0.1-r2.apk 72bf2a77475f2550a7345683c77b39487ee94ecbc2ca11ed5314161f3b927d76
+aarch64 build main g++-15.2.0-r5.apk dc16babd6fdd7154ece263ca625ff832b03528d58f5060f9e92ca3b0bc0c079a
+aarch64 build main gcc-15.2.0-r5.apk ff3fecfc32c9a1bed4a47a32ccfee6f6f575708258f912c218dce8ed0d892221
+aarch64 build main git-2.54.0-r0.apk ea41e2f837f1f6a8b66e72a5ece0fc75cca44f76f49cf5500d467fc5627d0ab7
+aarch64 build main gmp-6.3.0-r4.apk 4dab6e86b850fe1b5bc0cf2fac17efa4d7f648bea44f3d9019694cc1e1cb12b7
+aarch64 build main isl25-0.25-r2.apk 5209569eb853a98e72f3d78ae575c66708e1d628b8cb2131eb870b3ba1ef0950
+aarch64 build main jansson-2.15.0-r0.apk a13822f5ca1772cced4bb7d3d178ec5dee770d8accba5b4816b2ddc413e6f055
+aarch64 build main libatomic-15.2.0-r5.apk 31a45fec053c43a006370f83238f16f959838a9a703fbf26bfd1a36da4f538b2
+aarch64 build main libgcc-static-15.2.0-r5.apk 2ec3dc4be953d842cc51193248367d86829ed699a1ed094fb5149b1b3fc62919
+aarch64 build main libgomp-15.2.0-r5.apk 90576a8899c560d3983b8ac8442b5b75957a917bc1c4e950e005945080f8682f
+aarch64 build main libmagic-5.47-r2.apk bcd233f28a6f1c07cd789c47df2234eb35d2bac295aa223ea2ccef17d75ce0f0
+aarch64 build main libstdc++-dev-15.2.0-r5.apk 8385c811d93b64ee1877005a5473cde8ebabe82d346301f2b153ff8cb6a71510
+aarch64 build main linux-headers-7.0.0-r1.apk d61656e81116040ebac0bc8d9046a3ba97f01a00ee085809103576e8a437468f
+aarch64 build main make-4.4.1-r4.apk 0a2c6c3fa0d90b652bbaeac362d1bfe54b75aae57631a6b448826f8b51c85170
+aarch64 build main mpc1-1.3.1-r1.apk c4e03923cf1b958ba0d3665196f521a00fb091132e79c39493298019fb59ae60
+aarch64 build main mpfr4-4.2.2-r0.apk 81cb276c1e050138fed90c8f1ef584cf5bfce26739733753fce138fc0a092b35
+aarch64 build main musl-dev-1.2.6-r2.apk ca72b84f4eb3c36bbbec04d919eb10159d414c7a43413cc2253841d301fa9486
+aarch64 build main patch-2.8-r0.apk c6c7bf0a5d7a9a06d6d6e4dbf44ab6b31308472ba0e15ca1b120f2281b35cf0a
+aarch64 build main pcre2-10.47-r1.apk 7bdff8ceaae86798a468382c02ae1548531681c1def07671e0511d8a06931a57
+# Expected complete `apk info -vv | LC_ALL=C sort` output after the runtime
+# closure is installed on the pinned base image. Fields: manifest apk-architecture package-version.
+manifest x86_64 alpine-baselayout-3.7.2-r1
+manifest x86_64 alpine-baselayout-data-3.7.2-r1
+manifest x86_64 alpine-keys-2.6-r0
+manifest x86_64 alpine-release-3.24.1-r0
+manifest x86_64 apk-tools-3.0.6-r0
+manifest x86_64 bash-5.3.9-r1
+manifest x86_64 bind-libs-9.20.26-r0
+manifest x86_64 bind-tools-9.20.26-r0
+manifest x86_64 brotli-libs-1.2.0-r1
+manifest x86_64 busybox-1.37.0-r31
+manifest x86_64 busybox-binsh-1.37.0-r31
+manifest x86_64 c-ares-1.34.8-r0
+manifest x86_64 ca-certificates-20260611-r0
+manifest x86_64 ca-certificates-bundle-20260611-r0
+manifest x86_64 curl-8.21.0-r0
+manifest x86_64 dbus-1.16.2-r2
+manifest x86_64 dbus-libs-1.16.2-r2
+manifest x86_64 fstrm-0.6.1-r4
+manifest x86_64 gdbm-1.26-r0
+manifest x86_64 jq-1.8.1-r0
+manifest x86_64 json-c-0.18-r1
+manifest x86_64 keyutils-libs-1.6.3-r4
+manifest x86_64 krb5-conf-1.0-r2
+manifest x86_64 krb5-libs-1.22.2-r1
+manifest x86_64 libapk-3.0.6-r0
+manifest x86_64 libbz2-1.0.8-r6
+manifest x86_64 libcom_err-1.47.4-r0
+manifest x86_64 libcrypto3-3.5.7-r0
+manifest x86_64 libcurl-8.21.0-r0
+manifest x86_64 libexpat-2.8.3-r0
+manifest x86_64 libffi-3.5.2-r1
+manifest x86_64 libgcc-15.2.0-r5
+manifest x86_64 libidn2-2.3.8-r0
+manifest x86_64 libncursesw-6.6_p20260516-r0
+manifest x86_64 libpanelw-6.6_p20260516-r0
+manifest x86_64 libpsl-0.21.5-r3
+manifest x86_64 libssl3-3.5.7-r0
+manifest x86_64 libstdc++-15.2.0-r5
+manifest x86_64 libunistring-1.4.2-r0
+manifest x86_64 libuv-1.52.1-r0
+manifest x86_64 libverto-0.3.2-r2
+manifest x86_64 libxml2-2.13.9-r2
+manifest x86_64 mpdecimal-4.0.1-r0
+manifest x86_64 musl-1.2.6-r2
+manifest x86_64 musl-utils-1.2.6-r2
+manifest x86_64 ncurses-terminfo-base-6.6_p20260516-r0
+manifest x86_64 nghttp2-libs-1.69.0-r0
+manifest x86_64 oniguruma-6.9.10-r0
+manifest x86_64 protobuf-c-1.5.2-r2
+manifest x86_64 py3-paho-mqtt-1.6.1-r4
+manifest x86_64 python3-3.14.7-r1
+manifest x86_64 readline-8.3.3-r1
+manifest x86_64 scanelf-1.3.9-r1
+manifest x86_64 sqlite-libs-3.53.4-r0
+manifest x86_64 ssl_client-1.37.0-r31
+manifest x86_64 tzdata-2026c-r0
+manifest x86_64 userspace-rcu-0.15.3-r0
+manifest x86_64 xz-5.8.3-r0
+manifest x86_64 xz-libs-5.8.3-r0
+manifest x86_64 zlib-1.3.2-r0
+manifest x86_64 zstd-libs-1.5.7-r2
+manifest aarch64 alpine-baselayout-3.7.2-r1
+manifest aarch64 alpine-baselayout-data-3.7.2-r1
+manifest aarch64 alpine-keys-2.6-r0
+manifest aarch64 alpine-release-3.24.1-r0
+manifest aarch64 apk-tools-3.0.6-r0
+manifest aarch64 bash-5.3.9-r1
+manifest aarch64 bind-libs-9.20.26-r0
+manifest aarch64 bind-tools-9.20.26-r0
+manifest aarch64 brotli-libs-1.2.0-r1
+manifest aarch64 busybox-1.37.0-r31
+manifest aarch64 busybox-binsh-1.37.0-r31
+manifest aarch64 c-ares-1.34.8-r0
+manifest aarch64 ca-certificates-20260611-r0
+manifest aarch64 ca-certificates-bundle-20260611-r0
+manifest aarch64 curl-8.21.0-r0
+manifest aarch64 dbus-1.16.2-r2
+manifest aarch64 dbus-libs-1.16.2-r2
+manifest aarch64 fstrm-0.6.1-r4
+manifest aarch64 gdbm-1.26-r0
+manifest aarch64 jq-1.8.1-r0
+manifest aarch64 json-c-0.18-r1
+manifest aarch64 keyutils-libs-1.6.3-r4
+manifest aarch64 krb5-conf-1.0-r2
+manifest aarch64 krb5-libs-1.22.2-r1
+manifest aarch64 libapk-3.0.6-r0
+manifest aarch64 libbz2-1.0.8-r6
+manifest aarch64 libcom_err-1.47.4-r0
+manifest aarch64 libcrypto3-3.5.7-r0
+manifest aarch64 libcurl-8.21.0-r0
+manifest aarch64 libexpat-2.8.3-r0
+manifest aarch64 libffi-3.5.2-r1
+manifest aarch64 libgcc-15.2.0-r5
+manifest aarch64 libidn2-2.3.8-r0
+manifest aarch64 libncursesw-6.6_p20260516-r0
+manifest aarch64 libpanelw-6.6_p20260516-r0
+manifest aarch64 libpsl-0.21.5-r3
+manifest aarch64 libssl3-3.5.7-r0
+manifest aarch64 libstdc++-15.2.0-r5
+manifest aarch64 libunistring-1.4.2-r0
+manifest aarch64 libuv-1.52.1-r0
+manifest aarch64 libverto-0.3.2-r2
+manifest aarch64 libxml2-2.13.9-r2
+manifest aarch64 mpdecimal-4.0.1-r0
+manifest aarch64 musl-1.2.6-r2
+manifest aarch64 musl-utils-1.2.6-r2
+manifest aarch64 ncurses-terminfo-base-6.6_p20260516-r0
+manifest aarch64 nghttp2-libs-1.69.0-r0
+manifest aarch64 oniguruma-6.9.10-r0
+manifest aarch64 protobuf-c-1.5.2-r2
+manifest aarch64 py3-paho-mqtt-1.6.1-r4
+manifest aarch64 python3-3.14.7-r1
+manifest aarch64 readline-8.3.3-r1
+manifest aarch64 scanelf-1.3.9-r1
+manifest aarch64 sqlite-libs-3.53.4-r0
+manifest aarch64 ssl_client-1.37.0-r31
+manifest aarch64 tzdata-2026c-r0
+manifest aarch64 userspace-rcu-0.15.3-r0
+manifest aarch64 xz-5.8.3-r0
+manifest aarch64 xz-libs-5.8.3-r0
+manifest aarch64 zlib-1.3.2-r0
+manifest aarch64 zstd-libs-1.5.7-r2

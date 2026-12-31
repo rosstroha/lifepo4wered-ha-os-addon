@@ -1,63 +1,6 @@
 #!/usr/bin/with-contenv bashio
 set -euo pipefail
 
-daemon_pid=""
-bridge_pid=""
-lifecycle_pid=""
-
-host_is_stopping() {
-  local supervisor_state
-  local systemd_state
-
-  if systemd_state="$(dbus-send --system --print-reply \
-    --dest=org.freedesktop.systemd1 \
-    /org/freedesktop/systemd1 \
-    org.freedesktop.DBus.Properties.Get \
-    string:org.freedesktop.systemd1.Manager \
-    string:SystemState 2>/dev/null)" \
-    && [[ "${systemd_state}" =~ string[[:space:]]+\"stopping\" ]]; then
-    return 0
-  fi
-
-  if ! supervisor_state="$(curl --silent --show-error --max-time 2 \
-    --header "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" \
-    http://supervisor/info 2>/dev/null)"; then
-    return 1
-  fi
-
-  [[ "${supervisor_state}" == *"state: shutdown"* ]]
-}
-
-cleanup() {
-  local status=$?
-  trap - EXIT INT TERM
-
-  if [ -n "${lifecycle_pid}" ] && kill -0 "${lifecycle_pid}" 2>/dev/null; then
-    kill "${lifecycle_pid}" 2>/dev/null || true
-    wait "${lifecycle_pid}" 2>/dev/null || true
-  fi
-
-  if [ -n "${bridge_pid}" ] && kill -0 "${bridge_pid}" 2>/dev/null; then
-    kill "${bridge_pid}" 2>/dev/null || true
-    wait "${bridge_pid}" 2>/dev/null || true
-  fi
-
-  if [ -n "${daemon_pid}" ] && kill -0 "${daemon_pid}" 2>/dev/null; then
-    if host_is_stopping; then
-      bashio::log.info "Host shutdown or reboot detected; stopping LiFePO4wered daemon gracefully"
-      kill "${daemon_pid}" 2>/dev/null || true
-    else
-      # Avoid signaling PI shutdown on add-on restarts by forcing stop.
-      kill -KILL "${daemon_pid}" 2>/dev/null || true
-    fi
-    wait "${daemon_pid}" 2>/dev/null || true
-  fi
-
-  exit "${status}"
-}
-
-trap cleanup EXIT INT TERM
-
 optional_config_value() {
   local key="$1"
   local value
@@ -69,50 +12,40 @@ optional_config_value() {
   echo "${value}"
 }
 
+lifepo4wered_cli="${LIFEPO4WERED_CLI_PATH:-/usr/local/bin/lifepo4wered-cli}"
+
+ups_config_timeout_seconds() {
+  local configured_timeout="${LIFEPO4WERED_UPS_CONFIG_TIMEOUT_SECONDS:-5}"
+  if ! [[ "${configured_timeout}" =~ ^[0-9]+$ ]] \
+    || [ "${configured_timeout}" -lt 1 ] \
+    || [ "${configured_timeout}" -gt 30 ]; then
+    configured_timeout="5"
+  fi
+  echo "${configured_timeout}"
+}
+
 ups_config_changed="false"
 
 get_register_value() {
   local register_key="$1"
-  local strict_mode="${2:-true}"
   local cli_output
   local register_value
+  local command_timeout
 
-  if ! cli_output="$(/usr/local/bin/lifepo4wered-cli get "${register_key}" 2>&1)"; then
-    if [ "${strict_mode}" = "true" ]; then
-      bashio::log.fatal "Failed to read ${register_key}: ${cli_output}"
-      exit 1
-    fi
-    bashio::log.warning "Unable to read ${register_key} for unmanaged-state logging: ${cli_output}"
-    return 1
+  command_timeout="$(ups_config_timeout_seconds)"
+
+  if ! cli_output="$(timeout -t "${command_timeout}" "${lifepo4wered_cli}" get "${register_key}" 2>&1)"; then
+    bashio::log.fatal "Failed to read ${register_key}: ${cli_output}"
+    exit 1
   fi
 
   register_value="$(printf '%s\n' "${cli_output}" | awk 'NF { print $NF; exit }')"
   if ! [[ "${register_value}" =~ ^-?[0-9]+$ ]]; then
-    if [ "${strict_mode}" = "true" ]; then
-      bashio::log.fatal "Unexpected ${register_key} readback output: ${cli_output}"
-      exit 1
-    fi
-    bashio::log.warning "Unexpected ${register_key} output while logging unmanaged state: ${cli_output}"
-    return 1
+    bashio::log.fatal "Unexpected ${register_key} readback output: ${cli_output}"
+    exit 1
   fi
 
   echo "${register_value}"
-}
-
-log_unmanaged_register_state() {
-  local option_key="$1"
-  local register_key="$2"
-  local option_value
-  local actual_value
-
-  option_value="$(optional_config_value "${option_key}")"
-  if ! bashio::var.is_empty "${option_value}"; then
-    return
-  fi
-
-  if actual_value="$(get_register_value "${register_key}" "false")"; then
-    bashio::log.info "${option_key} is unset; using current ${register_key}=${actual_value} from device."
-  fi
 }
 
 set_register_value() {
@@ -120,9 +53,11 @@ set_register_value() {
   local register_value="$2"
   local source_label="$3"
   local actual_value
+  local command_timeout
 
   bashio::log.info "Applying ${register_key}=${register_value} (${source_label})"
-  if ! /usr/local/bin/lifepo4wered-cli set "${register_key}" "${register_value}"; then
+  command_timeout="$(ups_config_timeout_seconds)"
+  if ! timeout -t "${command_timeout}" "${lifepo4wered_cli}" set "${register_key}" "${register_value}"; then
     bashio::log.fatal "Failed to set ${register_key} from ${source_label}"
     exit 1
   fi
@@ -159,13 +94,6 @@ apply_integer_register() {
   fi
 
   set_register_value "${register_key}" "${option_value}" "${option_key}=${option_value}"
-}
-
-apply_timeout_register() {
-  local option_key="$1"
-  local register_key="$2"
-
-  apply_integer_register "${option_key}" "${register_key}" "0" "2550"
 }
 
 apply_auto_boot_mode_register() {
@@ -223,114 +151,99 @@ persist_settings_if_requested() {
   fi
 
   bashio::log.warning "Persisting LiFePO4wered settings to flash using CFG_WRITE=0x46."
-  if ! /usr/local/bin/lifepo4wered-cli set "CFG_WRITE" "0x46"; then
+  if ! timeout -t "$(ups_config_timeout_seconds)" "${lifepo4wered_cli}" set "CFG_WRITE" "0x46"; then
     bashio::log.fatal "Failed to persist settings to flash with CFG_WRITE"
     exit 1
   fi
 }
 
-mqtt_host="$(optional_config_value 'mqtt_host')"
-mqtt_port="$(optional_config_value 'mqtt_port')"
-mqtt_username="$(optional_config_value 'mqtt_username')"
-mqtt_password="$(optional_config_value 'mqtt_password')"
-mqtt_tls="$(bashio::config 'mqtt_tls')"
+emit_mqtt_args() {
+  local mqtt_host
+  local mqtt_port
+  local mqtt_username
+  local mqtt_password
+  local mqtt_tls
+  local poll_interval
+  local mqtt_discovery_prefix
+  local mqtt_topic_prefix
+  local device_name
+  local device_identifier
+  local include_variables
+  local log_level
 
-if bashio::var.is_empty "${mqtt_host}"; then
-  mqtt_host="$(bashio::services mqtt 'host' || true)"
-fi
-if bashio::var.is_empty "${mqtt_port}" || [ "${mqtt_port}" = "0" ]; then
-  mqtt_port="$(bashio::services mqtt 'port' || true)"
-fi
-if bashio::var.is_empty "${mqtt_username}"; then
-  mqtt_username="$(bashio::services mqtt 'username' || true)"
-fi
-if bashio::var.is_empty "${mqtt_password}"; then
-  mqtt_password="$(bashio::services mqtt 'password' || true)"
-fi
-if [ "${mqtt_tls}" != "true" ]; then
-  mqtt_tls="$(bashio::services mqtt 'ssl' || true)"
-fi
+  mqtt_host="$(optional_config_value 'mqtt_host')"
+  mqtt_port="$(optional_config_value 'mqtt_port')"
+  mqtt_username="$(optional_config_value 'mqtt_username')"
+  mqtt_password="$(optional_config_value 'mqtt_password')"
+  mqtt_tls="$(bashio::config 'mqtt_tls')"
 
-if bashio::var.is_empty "${mqtt_host}"; then
-  bashio::log.fatal "MQTT host is required. Configure mqtt_host or install an MQTT app."
-  exit 1
-fi
-if bashio::var.is_empty "${mqtt_port}"; then
-  mqtt_port="1883"
-fi
+  if bashio::var.is_empty "${mqtt_host}"; then
+    mqtt_host="$(bashio::services mqtt 'host' || true)"
+  fi
+  if bashio::var.is_empty "${mqtt_port}" || [ "${mqtt_port}" = "0" ]; then
+    mqtt_port="$(bashio::services mqtt 'port' || true)"
+  fi
+  if bashio::var.is_empty "${mqtt_username}"; then
+    mqtt_username="$(bashio::services mqtt 'username' || true)"
+  fi
+  if bashio::var.is_empty "${mqtt_password}"; then
+    mqtt_password="$(bashio::services mqtt 'password' || true)"
+  fi
+  if [ "${mqtt_tls}" != "true" ]; then
+    mqtt_tls="$(bashio::services mqtt 'ssl' || true)"
+  fi
 
-poll_interval="$(bashio::config 'poll_interval_seconds')"
-mqtt_discovery_prefix="$(bashio::config 'mqtt_discovery_prefix')"
-mqtt_topic_prefix="$(bashio::config 'mqtt_topic_prefix')"
-device_name="$(bashio::config 'device_name')"
-device_identifier="$(bashio::config 'device_identifier')"
-include_variables="$(bashio::config 'include_variables')"
-if [ "${include_variables}" = "null" ]; then
-  include_variables=""
-fi
-log_level="$(bashio::config 'log_level')"
-log_level="${log_level^^}"
+  if bashio::var.is_empty "${mqtt_host}"; then
+    bashio::log.warning "MQTT metadata is unavailable; retrying MQTT workers while power supervision remains active."
+    return 1
+  fi
+  if bashio::var.is_empty "${mqtt_port}"; then
+    mqtt_port="1883"
+  fi
 
-args=(
-  --mqtt-host "${mqtt_host}"
-  --mqtt-port "${mqtt_port}"
-  --mqtt-username "${mqtt_username}"
-  --mqtt-password "${mqtt_password}"
-  --poll-interval "${poll_interval}"
-  --discovery-prefix "${mqtt_discovery_prefix}"
-  --topic-prefix "${mqtt_topic_prefix}"
-  --device-name "${device_name}"
-  --device-identifier "${device_identifier}"
-  --include-variables "${include_variables}"
-  --log-level "${log_level}"
-)
+  poll_interval="$(bashio::config 'poll_interval_seconds')"
+  mqtt_discovery_prefix="$(bashio::config 'mqtt_discovery_prefix')"
+  mqtt_topic_prefix="$(bashio::config 'mqtt_topic_prefix')"
+  device_name="$(bashio::config 'device_name')"
+  device_identifier="$(bashio::config 'device_identifier')"
+  include_variables="$(bashio::config 'include_variables')"
+  if [ "${include_variables}" = "null" ]; then
+    include_variables=""
+  fi
+  log_level="$(bashio::config 'log_level')"
+  log_level="${log_level^^}"
 
-lifecycle_args=()
+  printf '%s\0' \
+    "${mqtt_host}" "${mqtt_port}" "${mqtt_username}" "${mqtt_password}" "${mqtt_tls}" \
+    "${poll_interval}" "${mqtt_discovery_prefix}" "${mqtt_topic_prefix}" "${device_name}" \
+    "${device_identifier}" "${include_variables}" "${log_level}"
+}
 
-if [ "${mqtt_tls}" = "true" ]; then
-  args+=(--mqtt-tls)
-  lifecycle_args+=(--mqtt-tls)
-fi
+apply_startup_configuration() {
+  apply_integer_register "pi_boot_timeout_seconds" "PI_BOOT_TO" "0" "2550"
+  apply_integer_register "pi_shutdown_timeout_seconds" "PI_SHDN_TO" "0" "2550"
+  apply_auto_boot_mode_register "auto_boot_mode"
+  apply_integer_register "wake_time_minutes" "WAKE_TIME" "0" "65535"
+  persist_settings_if_requested
+}
 
-log_unmanaged_register_state "pi_boot_timeout_seconds" "PI_BOOT_TO"
-log_unmanaged_register_state "pi_shutdown_timeout_seconds" "PI_SHDN_TO"
-log_unmanaged_register_state "auto_boot_mode" "AUTO_BOOT"
-log_unmanaged_register_state "wake_time_minutes" "WAKE_TIME"
-
-apply_timeout_register "pi_boot_timeout_seconds" "PI_BOOT_TO"
-apply_timeout_register "pi_shutdown_timeout_seconds" "PI_SHDN_TO"
-apply_auto_boot_mode_register "auto_boot_mode"
-apply_integer_register "wake_time_minutes" "WAKE_TIME" "0" "65535"
-persist_settings_if_requested
-
-bashio::log.info "Starting LiFePO4wered daemon"
-/usr/local/sbin/lifepo4wered-daemon -f &
-daemon_pid=$!
-
-lifecycle_args+=(
-  --daemon-pid "${daemon_pid}"
-  --mqtt-host "${mqtt_host}"
-  --mqtt-port "${mqtt_port}"
-  --mqtt-username "${mqtt_username}"
-  --mqtt-password "${mqtt_password}"
-  --discovery-prefix "${mqtt_discovery_prefix}"
-  --topic-prefix "${mqtt_topic_prefix}"
-  --device-name "${device_name}"
-  --device-identifier "${device_identifier}"
-  --log-level "${log_level}"
-)
-
-bashio::log.info "Starting LiFePO4wered lifecycle controller"
-python3 /usr/local/bin/lifepo4wered_lifecycle.py "${lifecycle_args[@]}" &
-lifecycle_pid=$!
-
-bashio::log.info "Starting LiFePO4wered bridge"
-python3 /usr/local/bin/lifepo4wered_bridge.py "${args[@]}" &
-bridge_pid=$!
-
-set +e
-wait -n "${bridge_pid}" "${lifecycle_pid}"
-process_status=$?
-set -e
-
-exit "${process_status}"
+case "${1:-}" in
+  --mqtt-args)
+    emit_mqtt_args
+    ;;
+  --apply-ups-config)
+    apply_startup_configuration
+    ;;
+  "")
+    supervisor_program="${LIFEPO4WERED_SUPERVISOR_PROGRAM:-/usr/local/bin/lifepo4wered_supervisor.py}"
+    run_script="${LIFEPO4WERED_RUN_SCRIPT:-$0}"
+    bashio::log.info "Starting supervised LiFePO4wered runtime before MQTT/config preflight"
+    exec python3 "${supervisor_program}" \
+      --mqtt-config-program "${run_script}" \
+      --startup-config-program "${run_script}"
+    ;;
+  *)
+    bashio::log.fatal "Unknown run.sh mode: $1"
+    exit 2
+    ;;
+esac

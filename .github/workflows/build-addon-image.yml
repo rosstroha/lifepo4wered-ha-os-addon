@@ -2,20 +2,102 @@ name: Build Add-on Image
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - lifepo4wered_pi/**
+      - tests/**
+      - .github/workflows/build-addon-image.yml
   push:
     branches:
       - main
     paths:
       - lifepo4wered_pi/**
+      - tests/**
       - .github/workflows/build-addon-image.yml
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  build-and-push:
+  resolve-platforms:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Map declared add-on architectures to OCI platforms
+        id: platforms
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          mapping = {
+              "aarch64": {"platform": "linux/arm64", "apk_arch": "aarch64"},
+              "amd64": {"platform": "linux/amd64", "apk_arch": "x86_64"},
+          }
+          architectures = []
+          in_arch = False
+          for line in Path("lifepo4wered_pi/config.yaml").read_text(encoding="utf-8").splitlines():
+              if line == "arch:":
+                  in_arch = True
+                  continue
+              if in_arch and not line.startswith("  "):
+                  break
+              if in_arch and line.startswith("  - "):
+                  architectures.append(line.removeprefix("  - ").strip())
+
+          if not architectures or len(architectures) != len(set(architectures)):
+              raise SystemExit("config.yaml must declare a nonempty, unique arch list")
+          unknown = [architecture for architecture in architectures if architecture not in mapping]
+          if unknown:
+              raise SystemExit(f"No OCI platform mapping for: {', '.join(unknown)}")
+
+          include = [
+              {"arch": architecture, **mapping[architecture]}
+              for architecture in architectures
+          ]
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write(f"matrix={json.dumps({'include': include}, separators=(',', ':'))}\n")
+          PY
+
+  test-addon-image:
+    needs: resolve-platforms
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build production add-on image
+        run: docker build --tag lifepo4wered-addon:test ./lifepo4wered_pi
+
+      - name: Start Mosquitto
+        run: |
+          docker network create lifepo4wered-test
+          docker run --detach --name mqtt-test --network lifepo4wered-test \
+            --volume "${GITHUB_WORKSPACE}/tests/fixtures/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
+            eclipse-mosquitto:2
+
+      - name: Run tests with production Paho
+        run: |
+          docker run --rm --network lifepo4wered-test \
+            --env MQTT_TEST_HOST=mqtt-test \
+            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
+            --workdir /workspace \
+            --entrypoint python3 \
+            lifepo4wered-addon:test -m unittest discover -s tests -v
+
+  verify-declared-platforms:
+    needs: resolve-platforms
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve-platforms.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,46 +108,23 @@ jobs:
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Resolve image metadata
-        id: meta
+      - name: Build declared platform
         run: |
-          version="$(awk -F'"' '/^version:/{print $2; exit}' lifepo4wered_pi/config.yaml)"
-          image="$(awk -F'"' '/^image:/{print $2; exit}' lifepo4wered_pi/config.yaml | tr '[:upper:]' '[:lower:]')"
-          if [ -z "${version}" ]; then
-            echo "Unable to resolve version from lifepo4wered_pi/config.yaml" >&2
-            exit 1
-          fi
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          if [ -z "${image}" ]; then
-            echo "skip=true" >> "${GITHUB_OUTPUT}"
-            echo "Local-build mode detected (no image key); skipping GHCR publish."
-          else
-            echo "skip=false" >> "${GITHUB_OUTPUT}"
-            echo "image=${image}" >> "${GITHUB_OUTPUT}"
-          fi
+          docker buildx build \
+            --platform "${{ matrix.platform }}" \
+            --provenance=false \
+            --load \
+            --tag "lifepo4wered-addon:${{ matrix.arch }}" \
+            ./lifepo4wered_pi
 
-      - name: Skip notice
-        if: steps.meta.outputs.skip == 'true'
-        run: echo "Skipping image build/push because add-on is configured for Supervisor local-build mode."
-
-      - name: Login to GHCR
-        if: steps.meta.outputs.skip != 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push add-on image
-        if: steps.meta.outputs.skip != 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: ./lifepo4wered_pi
-          file: ./lifepo4wered_pi/Dockerfile
-          push: true
-          platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
-          build-args: |
-            BUILD_VERSION=${{ steps.meta.outputs.version }}
-          tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.image }}:latest
+      - name: Verify installed APK manifest against reviewed lock
+        run: |
+          awk -v target_arch="${{ matrix.apk_arch }}" \
+            '$1 == "manifest" && $2 == target_arch { print $3 }' \
+            lifepo4wered_pi/apk-packages.lock > /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected
+          test -s /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected
+          docker run --rm --entrypoint sh "lifepo4wered-addon:${{ matrix.arch }}" -ceu \
+            'apk info -vv | LC_ALL=C sort' > /tmp/lifepo4wered-addon-${{ matrix.arch }}.manifest
+          diff -u \
+            /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected \
+            /tmp/lifepo4wered-addon-${{ matrix.arch }}.manifest

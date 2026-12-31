@@ -10,7 +10,7 @@ Home Assistant app repository for using
   - Polls LiFePO4wered/Pi values over I2C (`/dev/i2c-1`).
   - Publishes MQTT discovery + state topics for Home Assistant sensors.
   - Publishes UPS helper entities: `ups_status`, `ups_external_power_present`, `ups_pi_running`, `ups_battery_low`.
-  - Publishes Safe Host Shutdown and Safe Host Reboot buttons that verify the daemon cleanup before requesting the HA OS host action.
+  - Publishes a Safe Host Shutdown button that verifies daemon cleanup before requesting the HA OS host shutdown action.
 
 ## Add This Repository to Home Assistant
 
@@ -23,6 +23,7 @@ Home Assistant app repository for using
 ## Requirements
 
 - Home Assistant OS on Raspberry Pi.
+- An `aarch64` or `amd64` Home Assistant OS host. The add-on's pinned base image does not provide Arm v7/Arm v6 variants.
 - LiFePO4wered/Pi hardware connected.
 - I2C enabled on the HA OS host so `/dev/i2c-1` exists. Use Home Assistant OS common tasks for enabling I2C: https://www.home-assistant.io/common-tasks/os/
 - MQTT broker (either the HA MQTT app or an external broker).
@@ -38,7 +39,7 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 - This app runs `lifepo4wered-daemon` in foreground mode to keep LiFePO4wered Pi-running state updated.
 - The app can optionally apply `PI_BOOT_TO`, `PI_SHDN_TO`, `AUTO_BOOT`, and `WAKE_TIME` from add-on options at startup, and optionally persist changes with `CFG_WRITE`.
 - Configured UPS values are verified by readback on startup; unset UPS options are treated as unmanaged and current board values are kept.
-- Use the Safe Host buttons for manual shutdowns or reboots that require an explicit, verified UPS transition. Standard HA OS host shutdowns and reboots also stop the daemon gracefully; add-on restarts/updates, power loss, and externally forced stops remain unclassifiable and preserve the UPS state.
+- Use Safe Host Shutdown for a manual shutdown that requires an explicit, verified UPS state; it gracefully stops the daemon and verifies `PI_RUNNING=0`. Safe Host Reboot is intentionally unavailable because `PI_RUNNING` can change asynchronously between a read and a reboot request.
 
 ## Update Safety Warning
 

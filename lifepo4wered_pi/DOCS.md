@@ -35,18 +35,19 @@ The app also publishes UPS-friendly derived entities:
 
 ## Safe host lifecycle actions
 
-Use the MQTT-discovered **Safe Host Shutdown** and **Safe Host Reboot** buttons for manual HA OS power actions. They are the supported workflow when the UPS needs to know that the host is stopping:
+Use the MQTT-discovered **Safe Host Shutdown** button for manual HA OS shutdown. It is the supported workflow when the UPS needs to know that the host is stopping:
 
-1. The lifecycle controller sends the LiFePO4wered daemon `SIGTERM`.
-2. The vendor daemon performs its normal cleanup; the controller waits for it to exit and verifies `PI_RUNNING=0`.
-3. Only after that verification, the controller requests the matching HA OS shutdown or reboot through Supervisor.
+1. For Safe Host Shutdown, the lifecycle controller sends the LiFePO4wered daemon `SIGTERM`; the daemon performs its normal cleanup, and the controller verifies `PI_RUNNING=0` before requesting HA OS shutdown.
+2. After authoritative host teardown is confirmed, the launcher force-stops the daemon without reasserting `PI_RUNNING`; the verified `PI_RUNNING=0` state remains in effect through the shutdown.
 
-The standard Home Assistant OS host shutdown and reboot controls remain supported as a compatibility path. The controller watches `hassio.host_shutdown` and `hassio.host_reboot` service calls, performs the same daemon cleanup, and does not issue a duplicate host request. For actions sent directly to Supervisor, the launcher detects Supervisor or systemd host teardown and stops the daemon gracefully as the app exits. Restarting Home Assistant Core alone does not change the UPS state.
+Safe Host Reboot is intentionally not published or accepted. `PI_RUNNING` can change asynchronously between a userspace read and a host reboot POST, and the board has no atomic interlock for those operations. Use the standard HA OS reboot control instead of a misleadingly named safe reboot button.
+
+The Safe MQTT button is the only pre-request verification path. Home Assistant `call_service` events express intent before Supervisor executes an action, so the app does not trust or observe them. An unclassified host restart or reboot cleanup force-stops the daemon and reasserts `PI_RUNNING=1`; Systemd `stopping` and Supervisor `shutdown` alone cannot distinguish those paths from shutdown. Restarting Home Assistant Core alone does not change the UPS state.
 
 > [!WARNING]
-> The add-on cannot classify an externally forced host stop, power loss, add-on restart/update, or add-on failure. Those cases deliberately preserve the existing UPS state by force-stopping the daemon, just as before. Standard Supervisor host actions are classified, but use one of the two Safe Host buttons when you need the `PI_RUNNING=0` transition verified before a manual host shutdown or reboot.
+> The app cannot pre-verify an externally forced host stop, power loss, app restart/update, app failure, or an action-unclassified host teardown. Those cases preserve the UPS state by force-stopping the daemon. Use Safe Host Shutdown when `PI_RUNNING=0` must be verified before a manual shutdown request.
 
-When the UPS itself asks the daemon to shut down, the daemon requests the host shutdown before it exits. Other unrequested daemon exits are only recorded: a `PI_RUNNING=0` readback is logged as a UPS-requested shutdown and any other readback is logged as a daemon failure.
+When a safe transition or an unrequested daemon exit leaves `PI_RUNNING=0` without confirmed host teardown, the in-process supervisor restores the daemon and lifecycle controller. It records each transition atomically, enforces absolute deadlines for every active controller phase, watches ambiguous host outcomes for five seconds, and retries recovery until the daemon is alive with `PI_RUNNING=1`. The launcher establishes that daemon supervision before resolving MQTT service metadata or applying add-on UPS settings: missing broker metadata therefore retries only the MQTT workers. Requested UPS configuration failures, timeouts, and readback mismatches are retried with bounded delays and reported as configuration failures; the verified daemon and MQTT workers remain supervised, but the configuration is never presented as applied. MQTT lifecycle and telemetry bridge failures use capped `0, 1, 2, 4, 8, 10`-second backoff while the verified power-management daemon keeps running. External stop signals are deferred until either teardown is confirmed or that safe running state is restored.
 
 ## Options
 
@@ -74,7 +75,7 @@ When the UPS itself asks the daemon to shut down, the daemon requests the host s
 - The app starts `lifepo4wered-daemon` to keep Pi-running state synchronized with the LiFePO4wered board.
 - When the UPS asks the daemon to shut down (for example after its button press or a low-battery condition), the daemon requests an orderly HA OS shutdown through authenticated `POST http://supervisor/host/shutdown`. It does not use the `force` option.
 - If the Supervisor rejects the request, times out, or cannot be reached, the helper logs a critical error and exits without attempting a container-local shutdown. Set a conservatively long `PI_SHDN_TO` while validating the complete physical shutdown path.
-- The lifecycle controller publishes Safe Host Shutdown and Safe Host Reboot buttons automatically; no additional add-on option is needed.
+- The lifecycle controller publishes Safe Host Shutdown automatically; no additional add-on option is needed. Its retained lifecycle availability remains `offline` during startup and recovery and becomes `online` only after discovery and command-subscription acknowledgements.
 - Variables depend on LiFePO4wered firmware/register version; unavailable variables are automatically skipped.
 - For UPS options configured in add-on settings, the app writes values and verifies readback on startup.
 - If a UPS option is left unset, the app treats that register as unmanaged and keeps the current device value.

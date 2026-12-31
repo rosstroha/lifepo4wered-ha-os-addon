@@ -1,7 +1,9 @@
+import json
 import os
 import pathlib
 import subprocess
 import tempfile
+import time
 import unittest
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -44,12 +46,18 @@ class HostShutdownHelperTests(unittest.TestCase):
     def run_helper(self, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run([str(HELPER_PATH)], capture_output=True, check=False, env=env, text=True)
 
-    def make_fake_curl(self, directory: pathlib.Path) -> pathlib.Path:
+    def make_fake_curl(self, directory: pathlib.Path, *, wait_for_release: bool = False) -> pathlib.Path:
         curl_path = directory / "curl"
+        wait = (
+            'while [ ! -e "${FAKE_CURL_RELEASE}" ]; do sleep 0.01; done\n'
+            if wait_for_release
+            else ""
+        )
         curl_path.write_text(
             "#!/bin/sh\n"
             "printf '%s\\n' \"$@\" > \"${FAKE_CURL_ARGS}\"\n"
-            "exit \"${FAKE_CURL_STATUS:-0}\"\n",
+            + wait
+            + "exit \"${FAKE_CURL_STATUS:-0}\"\n",
             encoding="utf-8",
         )
         curl_path.chmod(0o755)
@@ -59,6 +67,8 @@ class HostShutdownHelperTests(unittest.TestCase):
         env = os.environ.copy()
         env["PATH"] = f"{fake_curl_dir}:{env['PATH']}"
         env["FAKE_CURL_ARGS"] = str(args_path)
+        env["LIFEPO4WERED_UPS_SHUTDOWN_HANDOFF_PATH"] = str(args_path.parent / "ups-handoff.json")
+        env["LIFEPO4WERED_UPS_SHUTDOWN_HANDOFF_NONCE"] = "0123456789abcdef0123456789abcdef"
         return env
 
     def test_helper_requires_a_supervisor_token_without_calling_curl(self) -> None:
@@ -120,6 +130,44 @@ class HostShutdownHelperTests(unittest.TestCase):
         )
         self.assertNotIn("force", " ".join(curl_args).lower())
         self.assertIn("accepted", result.stdout.lower())
+
+    def test_helper_persists_an_authenticated_handoff_before_a_sleeping_post(self) -> None:
+        """Removing the pre-POST handoff must make this test fail before curl starts."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = pathlib.Path(temp_dir)
+            args_path = temp_path / "curl-args"
+            release_path = temp_path / "release-curl"
+            self.make_fake_curl(temp_path, wait_for_release=True)
+            env = self.helper_environment(temp_path, args_path)
+            env["SUPERVISOR_TOKEN"] = "test-supervisor-token"
+            env["FAKE_CURL_RELEASE"] = str(release_path)
+            process = subprocess.Popen(
+                [str(HELPER_PATH)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+            )
+            try:
+                deadline = time.monotonic() + 2
+                while not args_path.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(args_path.exists(), "the fake curl did not begin its sleeping POST")
+                handoff_path = pathlib.Path(env["LIFEPO4WERED_UPS_SHUTDOWN_HANDOFF_PATH"])
+                handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+                self.assertEqual(set(handoff), {"schema_version", "runtime_nonce", "daemon_pid", "handoff_started"})
+                self.assertEqual(handoff["schema_version"], 1)
+                self.assertEqual(handoff["runtime_nonce"], "0123456789abcdef0123456789abcdef")
+                self.assertEqual(handoff["daemon_pid"], process.pid)
+                self.assertGreater(handoff["handoff_started"], 0)
+                release_path.touch()
+                stdout, stderr = process.communicate(timeout=2)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=2)
+
+        self.assertEqual(process.returncode, 0, stdout + stderr)
 
     def test_helper_fails_without_container_shutdown_fallback_when_supervisor_rejects_or_times_out(self) -> None:
         self.assertTrue(HELPER_PATH.exists(), f"Missing host-shutdown helper: {HELPER_PATH}")

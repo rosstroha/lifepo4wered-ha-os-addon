@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import socket
 import sys
 import threading
 import time
@@ -125,9 +126,8 @@ class RealMqttLifecycleTests(unittest.TestCase):
         self.assertEqual(controller.commands, [(shutdown_command_topic, b"PRESS", False)])
 
         online_count = sum(item[:2] == (availability, "online") for item in self.messages)
-        mqtt_socket = session.client.socket()
-        mqtt_socket.shutdown(2)
-        mqtt_socket.close()
+        # Simulate EOF and let Paho's network thread close its own descriptor.
+        session.client.socket().shutdown(socket.SHUT_RDWR)
         self.wait_for(
             lambda _item: sum(item[:2] == (availability, "online") for item in self.messages) > online_count
         )
@@ -173,9 +173,8 @@ class RealMqttLifecycleTests(unittest.TestCase):
         self.messages.clear()
 
         session.begin_closing()
-        mqtt_socket = session.client.socket()
-        mqtt_socket.shutdown(2)
-        mqtt_socket.close()
+        # Simulate EOF and let Paho's network thread close its own descriptor.
+        session.client.socket().shutdown(socket.SHUT_RDWR)
         session.client.loop_stop()
         self.wait_for(lambda item: item[:2] == (availability, "offline"))
 

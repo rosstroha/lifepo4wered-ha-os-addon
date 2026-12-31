@@ -1585,12 +1585,13 @@ class LauncherLossTests(SupervisorTestCase):
                 monotonic=clock.monotonic,
                 sleep=clock.sleep,
             )
-            supervisor.marker_store.write("daemon_stop_requested", phase_started=99.0)
+            supervisor.marker_store.write("daemon_stop_requested", phase_started=clock.monotonic() - 1)
             launcher = lifepo4wered_supervisor.Launcher(SimpleNamespace())
             launcher.supervisor = supervisor
             launcher._confirm_teardown = lambda _deadline: False
 
-            self.assertTrue(launcher._handle_loss("daemon", 1))
+            with patch.object(lifepo4wered_supervisor.time, "monotonic", clock.monotonic):
+                self.assertTrue(launcher._handle_loss("daemon", 1))
 
         self.assertIsNone(lifecycle.poll())
         self.assertNotIn("term:lifecycle", events)

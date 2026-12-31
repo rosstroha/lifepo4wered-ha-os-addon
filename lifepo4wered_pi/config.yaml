@@ -1,5 +1,5 @@
 name: "LiFePO4wered-Pi Bridge"
-version: "0.2.7"
+version: "0.2.8"
 image: "ghcr.io/rosstroha/lifepo4wered-pi"
 slug: "lifepo4wered_pi"
 description: "Expose LiFePO4wered/Pi telemetry as Home Assistant MQTT sensors"

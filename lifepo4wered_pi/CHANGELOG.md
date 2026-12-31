@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Clarify how to keep the UPS boot timeout, shutdown timeout, auto boot mode, and wake time unchanged. No settings or power behavior changed.
+
 ## 0.2.7
 
 - Read unset UPS settings on first start. Keep the saved readings across updates and reinstalls that retain app configuration.

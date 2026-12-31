@@ -30,7 +30,7 @@ jobs:
       matrix: ${{ steps.config.outputs.matrix }}
       release: ${{ steps.config.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: config
         name: Read release metadata from the app manifest
         run: |
@@ -78,7 +78,7 @@ jobs:
       IMAGE: ${{ needs.metadata.outputs.image }}:build-${{ github.run_id }}-${{ matrix.apk_arch }}
       VERSION: ${{ needs.metadata.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build native app image
         run: |
           docker build --build-arg BUILD_VERSION="$VERSION" \

@@ -34,16 +34,16 @@ configuration:
     description: "Optional comma-separated names to publish, such as vbat,vout. Default: all (publish every available variable)."
   pi_boot_timeout_seconds:
     name: Pi boot timeout (seconds)
-    description: "Optional time for the Pi to finish booting. Default: read from the UPS on first start. Use -1 to stop applying overrides."
+    description: "Optional time limit for the Pi to finish booting. Set to -1 to leave the UPS setting unchanged."
   pi_shutdown_timeout_seconds:
     name: Pi shutdown timeout (seconds)
-    description: "Optional time to shut down before power cuts off. Default: read from the UPS on first start. Use -1 to stop applying overrides."
+    description: "Optional time for the Pi to shut down before the UPS cuts power. Set to -1 to leave the UPS setting unchanged."
   auto_boot_mode:
     name: Auto boot mode
-    description: "Optional auto boot mode. Default: read from the UPS on first start. Select unchanged to stop applying overrides."
+    description: "Optional mode that controls when the UPS starts the Pi automatically. Select unchanged to keep the current UPS mode."
   wake_time_minutes:
     name: Wake time (minutes)
-    description: "Optional delay before the UPS wakes the Pi. Default: read from the UPS on first start. Use -1 to stop applying overrides."
+    description: "Optional delay before the UPS wakes the Pi. Set to -1 to leave the UPS setting unchanged."
   reload_ups_settings:
     name: Reload settings from UPS
     description: "Save and restart to replace all four settings with current UPS values, including manual overrides. Refresh this page afterward. Default: off."

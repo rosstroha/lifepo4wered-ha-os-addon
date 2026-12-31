@@ -3,15 +3,13 @@ name: Build Add-on Image
 on:
   workflow_dispatch:
   pull_request:
-    branches:
-      - main
+    branches: [main]
     paths:
       - lifepo4wered_pi/**
       - tests/**
       - .github/workflows/build-addon-image.yml
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - lifepo4wered_pi/**
       - tests/**
@@ -20,111 +18,136 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-addon-${{ github.ref }}
+
 jobs:
-  resolve-platforms:
+  metadata:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.platforms.outputs.matrix }}
+      image: ${{ steps.config.outputs.image }}
+      version: ${{ steps.config.outputs.version }}
+      matrix: ${{ steps.config.outputs.matrix }}
+      release: ${{ steps.config.outputs.release }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Map declared add-on architectures to OCI platforms
-        id: platforms
+      - uses: actions/checkout@v4
+      - id: config
+        name: Read release metadata from the app manifest
         run: |
-          python3 - <<'PY'
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import os
-          from pathlib import Path
+          import re
+          import subprocess
 
-          mapping = {
-              "aarch64": {"platform": "linux/arm64", "apk_arch": "aarch64"},
-              "amd64": {"platform": "linux/amd64", "apk_arch": "x86_64"},
+          config = json.loads(subprocess.check_output(['yq', '-o=json', '.', 'lifepo4wered_pi/config.yaml']))
+          image = config['image']
+          version = config['version']
+          if not re.fullmatch(r'ghcr\.io/[a-z0-9-]+/[a-z0-9-]+', image):
+              raise SystemExit('Expected an untagged GHCR image name')
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+              raise SystemExit('Expected a semantic release version')
+
+          targets = {
+              'amd64': {'runner': 'ubuntu-24.04', 'apk_arch': 'x86_64'},
+              'aarch64': {'runner': 'ubuntu-24.04-arm', 'apk_arch': 'aarch64'},
           }
-          architectures = []
-          in_arch = False
-          for line in Path("lifepo4wered_pi/config.yaml").read_text(encoding="utf-8").splitlines():
-              if line == "arch:":
-                  in_arch = True
-                  continue
-              if in_arch and not line.startswith("  "):
-                  break
-              if in_arch and line.startswith("  - "):
-                  architectures.append(line.removeprefix("  - ").strip())
+          if sorted(config['arch']) != sorted(targets):
+              raise SystemExit('App architectures must match the release targets')
 
-          if not architectures or len(architectures) != len(set(architectures)):
-              raise SystemExit("config.yaml must declare a nonempty, unique arch list")
-          unknown = [architecture for architecture in architectures if architecture not in mapping]
-          if unknown:
-              raise SystemExit(f"No OCI platform mapping for: {', '.join(unknown)}")
+          release = os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch'
+          if release and os.environ['GITHUB_REF'] != f'refs/heads/release/{version}':
+              raise SystemExit(f'Publish from release/{version} before merging to main')
 
-          include = [
-              {"arch": architecture, **mapping[architecture]}
-              for architecture in architectures
-          ]
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-              output.write(f"matrix={json.dumps({'include': include}, separators=(',', ':'))}\n")
+          print(f'image={image}')
+          print(f'version={version}')
+          print(f'release={str(release).lower()}')
+          print('matrix=' + json.dumps({'include': list(targets.values())}))
           PY
 
-  test-addon-image:
-    needs: resolve-platforms
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Build production add-on image
-        run: docker build --tag lifepo4wered-addon:test ./lifepo4wered_pi
-
-      - name: Start Mosquitto
-        run: |
-          docker network create lifepo4wered-test
-          docker run --detach --name mqtt-test --network lifepo4wered-test \
-            --volume "${GITHUB_WORKSPACE}/tests/fixtures/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
-            eclipse-mosquitto:2
-
-      - name: Run tests with production Paho
-        run: |
-          docker run --rm --network lifepo4wered-test \
-            --env MQTT_TEST_HOST=mqtt-test \
-            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
-            --workdir /workspace \
-            --entrypoint python3 \
-            lifepo4wered-addon:test -m unittest discover -s tests -v
-
-  verify-declared-platforms:
-    needs: resolve-platforms
-    runs-on: ubuntu-latest
+  build:
+    needs: metadata
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.resolve-platforms.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.metadata.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.metadata.outputs.image }}:build-${{ github.run_id }}-${{ matrix.apk_arch }}
+      VERSION: ${{ needs.metadata.outputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build declared platform
+      - uses: actions/checkout@v4
+      - name: Build native app image
         run: |
-          docker buildx build \
-            --platform "${{ matrix.platform }}" \
-            --provenance=false \
-            --load \
-            --tag "lifepo4wered-addon:${{ matrix.arch }}" \
-            ./lifepo4wered_pi
+          docker build --build-arg BUILD_VERSION="$VERSION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE" ./lifepo4wered_pi
 
-      - name: Verify installed APK manifest against reviewed lock
+      - name: Verify installed APK manifest
         run: |
-          awk -v target_arch="${{ matrix.apk_arch }}" \
-            '$1 == "manifest" && $2 == target_arch { print $3 }' \
-            lifepo4wered_pi/apk-packages.lock > /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected
-          test -s /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected
-          docker run --rm --entrypoint sh "lifepo4wered-addon:${{ matrix.arch }}" -ceu \
-            'apk info -vv | LC_ALL=C sort' > /tmp/lifepo4wered-addon-${{ matrix.arch }}.manifest
-          diff -u \
-            /tmp/lifepo4wered-addon-${{ matrix.arch }}.expected \
-            /tmp/lifepo4wered-addon-${{ matrix.arch }}.manifest
+          awk -v arch='${{ matrix.apk_arch }}' '$1 == "manifest" && $2 == arch { print $3 }' \
+            lifepo4wered_pi/apk-packages.lock > "$RUNNER_TEMP/expected"
+          test -s "$RUNNER_TEMP/expected"
+          docker run --rm --entrypoint apk "$IMAGE" info -v | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+
+      - name: Run tests with production Paho and Mosquitto
+        run: |
+          docker network create mqtt-test
+          docker run --detach --name mqtt-test --network mqtt-test \
+            --volume "$GITHUB_WORKSPACE/tests/fixtures/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
+            eclipse-mosquitto:2
+          docker run --rm --network mqtt-test \
+            --env MQTT_TEST_HOST=mqtt-test \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --workdir /workspace \
+            --entrypoint python3 \
+            "$IMAGE" -m unittest discover -s tests -v
+
+      - name: Stage the tested image
+        if: needs.metadata.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+
+  publish:
+    needs: [metadata, build]
+    if: needs.metadata.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ${{ needs.metadata.outputs.image }}
+      VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - name: Publish the version tag only after both platforms pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" 2> "$RUNNER_TEMP/inspect-error"; then
+            echo "Refusing to replace existing release $VERSION" >&2
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/inspect-error"
+          grep -Eiq 'not found|manifest unknown' "$RUNNER_TEMP/inspect-error"
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" \
+            "$IMAGE:build-$GITHUB_RUN_ID-x86_64" "$IMAGE:build-$GITHUB_RUN_ID-aarch64"
+
+  verify-public:
+    needs: [metadata, publish]
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ needs.metadata.outputs.image }}
+      VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - name: Verify Home Assistant can pull both platforms without credentials
+        shell: bash
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" | \
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'

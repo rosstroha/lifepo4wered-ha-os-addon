@@ -6,7 +6,7 @@ Home Assistant app repository for using
 ## Included App
 
 - `lifepo4wered_pi` (`LiFePO4wered-Pi Bridge`)
-  - Builds and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside the app container.
+  - Runs `lifepo4wered-cli` and `lifepo4wered-daemon` from a prebuilt ARM64 or AMD64 image.
   - Polls LiFePO4wered/Pi values over I2C (`/dev/i2c-1`).
   - Publishes MQTT discovery + state topics for Home Assistant sensors.
   - Publishes UPS helper entities: `ups_status`, `ups_external_power_present`, `ups_pi_running`, `ups_battery_low`.
@@ -54,17 +54,11 @@ After enabling I2C and rebooting, `/dev/i2c-1` should be present inside the add-
 > 4. Shut down the Pi again.
 > 5. Power it back up from the UPS.
 
-## Update Visibility In Home Assistant
+## Update the app
 
-To have updates show in the add-on settings page:
-
-1. Bump `lifepo4wered_pi/config.yaml` `version`.
-2. Keep `CHANGELOG.md` in sync with that version.
-3. Push to `main`.
-4. Refresh add-on repositories in Home Assistant.
-5. Home Assistant will offer the new version and build it locally on update.
-
-Home Assistant compares installed version vs repository version and then shows update availability.
+Open **Settings > System > Updates** and select **Check for updates**.
+Choose **LiFePO4wered-Pi Bridge**, enable **Keep backup of the last version**, and select **Update**.
+Supervisor downloads the versioned image from GitHub Container Registry. Keep the existing app repository registered.
 
 ## App Documentation
 

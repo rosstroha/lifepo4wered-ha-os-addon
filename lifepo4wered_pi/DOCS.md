@@ -1,6 +1,6 @@
 # LiFePO4wered-Pi Bridge
 
-This app compiles and runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside Home Assistant OS, polls LiFePO4wered/Pi telemetry over I2C, and publishes MQTT discovery/state topics for Home Assistant sensors.
+This app runs `lifepo4wered-cli` and `lifepo4wered-daemon` inside Home Assistant OS, polls LiFePO4wered/Pi telemetry over I2C, and publishes MQTT discovery/state topics for Home Assistant sensors.
 
 ## Requirements
 
@@ -89,5 +89,6 @@ When a safe transition or an unrequested daemon exit leaves `PI_RUNNING=0` witho
 
 ## Updating
 
-This app currently uses Supervisor local-build mode (no `image:` reference in `config.yaml`).
-When a newer `version` is published in this repository, Home Assistant will show an update in the add-on settings page after repository refresh and build the new image locally.
+Open **Settings > System > Updates** and select **Check for updates**.
+Choose **LiFePO4wered-Pi Bridge**, enable **Keep backup of the last version**, and select **Update**.
+Supervisor downloads the prebuilt image for your architecture from `ghcr.io/rosstroha/lifepo4wered-pi`.

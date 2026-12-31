@@ -18,9 +18,16 @@ This Safe MQTT button is the only path that verifies `PI_RUNNING=0` before reque
 
 The button uses the retained lifecycle availability topic `<mqtt_topic_prefix>/<device_identifier>/lifecycle/availability`. It remains unavailable until the offline state and discovery document are acknowledged and its command topic is subscribed.
 
+## Publish an update
+
+1. Set `version` in `config.yaml`, update `CHANGELOG.md`, and push a branch named `release/<version>`.
+2. In GitHub Actions, select **Build Add-on Image > Run workflow** and choose that branch.
+3. On first publication, set the `lifepo4wered-pi` package visibility to **Public** so Supervisor can pull it without credentials.
+4. Confirm the anonymous image check passes before merging the release branch into `main`. Use a new version for any change to a published image.
+
 ## Reproducible build inputs
 
-The Dockerfile pins the Home Assistant base-image manifest by digest, fetches LiFePO4wered/Pi at commit `25e816145910af7cced5b8f2c61cb4512b8f2263`, and verifies the checkout before compiling. [`apk-packages.lock`](apk-packages.lock) records the complete direct and transitive APK artifact closure separately for `x86_64` and `aarch64`, including each artifact's SHA-256, followed by each architecture's complete expected final package manifest. The build downloads only those filenames, verifies every hash, and installs them with `apk add --no-network`; no live `APKINDEX` participates in dependency selection. CI builds and runs both declared platforms, then compares `apk info -vv` to the corresponding reviewed manifest in that lock.
+The Dockerfile pins the Home Assistant base-image manifest by digest, fetches LiFePO4wered/Pi at commit `25e816145910af7cced5b8f2c61cb4512b8f2263`, and verifies the checkout before compiling. [`apk-packages.lock`](apk-packages.lock) records the complete direct and transitive APK artifact closure separately for `x86_64` and `aarch64`, including each artifact's SHA-256, followed by each architecture's complete expected final package manifest. The build downloads only those filenames, verifies every hash, and installs them with `apk add --no-network`; no live `APKINDEX` participates in dependency selection. CI builds and runs both declared platforms, then compares `apk info -v` to the corresponding reviewed manifest in that lock.
 
 This is deliberately not described as a fully immutable Alpine snapshot: Alpine's public v3.24 artifact URLs do not provide a supported historical snapshot service for this image. Artifact replacement or removal fails the recorded SHA-256 check (or download) rather than silently changing the package set; rebuilding then requires a reviewed lock refresh. The pinned base image and vendor commit also remain available from their registries/remotes as build-time availability requirements.
 

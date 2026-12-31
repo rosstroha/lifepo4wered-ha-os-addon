@@ -133,10 +133,6 @@ class UpsOptionRangeTests(unittest.TestCase):
 
 
 class UpdateMetadataTests(unittest.TestCase):
-    def test_safety_release_version_is_0_2_5(self) -> None:
-        addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(strip_yaml_string(addon_map["version"]), "0.2.5")
-
     def test_repository_and_addon_urls_use_published_repo(self) -> None:
         expected_repo_url = "https://github.com/rosstroha/lifepo4wered-ha-os-addon"
 
@@ -145,10 +141,6 @@ class UpdateMetadataTests(unittest.TestCase):
 
         self.assertEqual(strip_yaml_string(repository_map["url"]), expected_repo_url)
         self.assertEqual(strip_yaml_string(addon_map["url"]), expected_repo_url)
-
-    def test_addon_config_uses_local_build_mode(self) -> None:
-        addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertNotIn("image", addon_map)
 
     def test_addon_config_enables_supervisor_api_for_ups_shutdown(self) -> None:
         addon_map = parse_root_mapping(CONFIG_PATH.read_text(encoding="utf-8"))

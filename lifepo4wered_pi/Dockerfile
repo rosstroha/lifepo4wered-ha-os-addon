@@ -16,6 +16,7 @@ RUN set -eu; \
     mkdir -p /tmp/verified-apks; \
     while read -r stage repository filename sha256; do \
       artifact="/tmp/verified-apks/${filename}"; \
+      echo "Downloading ${repository}/${apk_arch}/${filename}"; \
       wget -q -O "${artifact}" "${ALPINE_REPOSITORY}/${repository}/${apk_arch}/${filename}"; \
       echo "${sha256}  ${artifact}" | sha256sum -c -; \
     done < /tmp/required-apks; \

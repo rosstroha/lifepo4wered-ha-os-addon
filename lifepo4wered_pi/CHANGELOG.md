@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- Install and update from prebuilt ARM64 and AMD64 images. The Pi no longer downloads Alpine build packages or compiles the app.
+- Refresh the Alpine packages that prevented 0.2.5 from building.
+
 ## 0.2.5
 
 - Parse scalar and labeled `PI_RUNNING` values strictly, including signed decimal and hexadecimal output.
